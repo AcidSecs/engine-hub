@@ -1,0 +1,48 @@
+# Engine Hub
+
+A Windows tray program for people who run AI models on their own computer.
+It lists more than 50 local inference engines (llama.cpp, vLLM, Ollama, Strata, KoboldCpp and many more),
+explains each one in plain words (how it works, why it exists, what it is best for, when to use it),
+and lets you pick the active engine with a simple radio-style list.
+
+## What it does
+
+- Starts when you sign in and sits in the tray.
+- **Auto mode** asks four fixed questions (model format, fit, job, graphics card) and shows its reasons for the engine it picks.
+- **Manual mode** shows every engine with its status: installed, downloaded, not downloaded yet, WSL, or read only.
+- Every engine page has a link to its project page, so you download from the source.
+- Linux-only engines are marked **[WSL]** and run inside Windows Subsystem for Linux (WSL2).
+- A Read aloud bar (Play/Pause, Stop, Restart) reads any explanation out loud.
+- Tooltips can be turned off in Settings. Logs have an off switch.
+- It never stops another engine. Switching only records your choice.
+
+## Install
+
+Needs Windows 11 and Python 3.12.
+
+```
+pip install -r engine_hub\requirements.txt
+pythonw engine_hub\app.py
+```
+
+Turn on "Start Engine Hub when I sign in" in Settings if you want it to start with Windows.
+
+## For other programs
+
+The active engine is written to `%APPDATA%\EngineHub\active_engine.json`, so any program can read which engine you chose.
+
+## Catalog
+
+The engines live in `engine_hub\catalog_a.py` to `catalog_d.py`. Each entry has a name, a short line, how it works,
+why, best use, when to use it, and the project link. Entries marked read only cannot be selected
+(for example phone-only or single-card engines that do not run on a normal PC).
+Adding an engine means adding one entry.
+
+## Engines are not included
+
+This repository holds only the Hub and its catalog. Each engine keeps its own licence and is downloaded from its own project page.
+Read the licence of any engine before you use it in a product.
+
+## Status
+
+Early version. Apple-only engines are not listed yet.

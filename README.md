@@ -38,6 +38,8 @@ why, best use, when to use it, and the project link. Entries marked read only ca
 (for example phone-only or single-card engines that do not run on a normal PC).
 Adding an engine means adding one entry.
 
+Engines are downloaded to `%USERPROFILE%\AI_Engines` by default. Set the environment variable `ENGINE_HUB_ROOT` to use another folder.
+
 ## Engines are not included
 
 This repository holds only the Hub and its catalog. Each engine keeps its own licence and is downloaded from its own project page.

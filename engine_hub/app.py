@@ -21,7 +21,9 @@ from catalog_d import ENGINES_D
 APP = "EngineHub"
 ENGINES = ENGINES_A + ENGINES_B + ENGINES_C + ENGINES_D
 BY_ID = {e["id"]: e for e in ENGINES}
-ENGINE_ROOT = r"B:\B Drive\AI_Engines"
+ENGINE_ROOT = os.environ.get("ENGINE_HUB_ROOT") or (
+    r"B:\B Drive\AI_Engines" if os.path.isdir(r"B:\B Drive")
+    else os.path.join(os.path.expanduser("~"), "AI_Engines"))
 DATA = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), APP)
 LOGS = os.path.join(DATA, "logs")
 SETTINGS = os.path.join(DATA, "settings.json")

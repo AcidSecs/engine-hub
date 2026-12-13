@@ -268,7 +268,27 @@ def engine_state(e):
     folder = os.path.join(ENGINE_ROOT, e["id"])
     if os.path.isdir(folder) and os.listdir(folder):
         return "downloaded"
+    if _found_elsewhere(e):
+        return "installed"
     return "not downloaded yet"
+
+
+def _found_elsewhere(e):
+    """True when the engine is already on this PC outside the Hub folder (winget or pip)."""
+    get = e.get("get", "")
+    try:
+        if get.startswith("winget:"):
+            key = get.split(":", 1)[1].lower()
+            pk = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages")
+            if os.path.isdir(pk) and any(d.lower().startswith(key + "_") or d.lower() == key for d in os.listdir(pk)):
+                return True
+        elif get.startswith("pip:"):
+            import importlib.metadata as md
+            md.version(get.split(":", 1)[1].split("[")[0].split("=")[0])
+            return True
+    except Exception:
+        pass
+    return False
 
 
 def set_startup(on):
@@ -1020,7 +1040,13 @@ class Hub(QMainWindow):
 def main():
     sys.excepthook = crash_hook
     setup_logging(); log.info("start; python %s", sys.version.split()[0])
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VectorNine.EngineHub.1")
+    except Exception:
+        pass
     app = QApplication(sys.argv); app.setApplicationName(APP); app.setStyleSheet(STYLE)
+    app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
     win = Hub()
     tray = QSystemTrayIcon(app_icon(), app)

@@ -7,7 +7,7 @@ from logging.handlers import TimedRotatingFileHandler
 
 from PySide6.QtCore import Qt, QSize, QRectF, QPointF, QTimer
 from PySide6.QtGui import (QAction, QColor, QIcon, QPixmap, QPainter, QPainterPath, QPen,
-                           QLinearGradient, QRadialGradient, QPolygonF)
+                           QLinearGradient, QRadialGradient, QPolygonF, QFont, QBrush)
 from PySide6.QtWidgets import (QApplication, QSystemTrayIcon, QMenu, QMainWindow, QWidget, QVBoxLayout,
                                QHBoxLayout, QListWidget, QListWidgetItem, QLabel, QPushButton, QTextBrowser,
                                QCheckBox, QComboBox, QMessageBox, QDialog)
@@ -100,16 +100,43 @@ def glossy_icon(size=256, hue=QColor("#27b6ff")):
     return pm
 
 
+def asset(name):
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", name)
+
+
 def app_icon():
-    f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
-    if os.path.isfile(f):
-        ic = QIcon(f)
-        if not ic.isNull():
-            return ic
     ic = QIcon()
+    found = False
+    for sz in (16, 20, 24, 32, 48, 64):
+        f = asset(f"tray_{sz}.png")
+        if os.path.isfile(f):
+            ic.addFile(f, QSize(sz, sz)); found = True
+    f = asset("icon.png")
+    if os.path.isfile(f):
+        ic.addFile(f, QSize(256, 256)); found = True
+    if found and not ic.isNull():
+        return ic
     for sz in (16, 24, 32, 48, 64, 128):
         ic.addPixmap(glossy_icon(sz * 2))
     return ic
+
+
+class GradientLabel(QLabel):
+    """Title text painted with a blue to purple gradient, like the logo."""
+    def __init__(self, text, size=30):
+        super().__init__(text)
+        f = QFont("Bahnschrift SemiBold", 1); f.setPixelSize(size)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 3)
+        self.setFont(f); self.setAlignment(Qt.AlignCenter)
+        self.setMinimumHeight(size + 14)
+
+    def paintEvent(self, ev):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        p.setFont(self.font())
+        g = QLinearGradient(0, 0, self.width(), 0)
+        g.setColorAt(0.0, QColor("#2fd0ff")); g.setColorAt(0.5, QColor("#7a8bff")); g.setColorAt(1.0, QColor("#c26bff"))
+        p.setPen(QPen(QBrush(g), 1))
+        p.drawText(self.rect(), Qt.AlignCenter, self.text())
 
 
 def glyph(kind, size=22, color="#e8f1ff", disabled=False):
@@ -438,9 +465,9 @@ class Hub(QMainWindow):
         self.ra = ReadAloud(); self.tray_cb = None
         root = QWidget(); self.setCentralWidget(root)
         v = QVBoxLayout(root)
-        pic = QLabel(); pic.setPixmap(glossy_icon(148).scaled(74, 74, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        pic = QLabel(); _lg = QPixmap(asset("logo.png")) if os.path.isfile(asset("logo.png")) else glossy_icon(148); pic.setPixmap(_lg.scaled(120, 120, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         pic.setAlignment(Qt.AlignCenter); v.addWidget(pic)
-        t = QLabel("Engine Hub"); t.setObjectName("title"); t.setAlignment(Qt.AlignCenter); v.addWidget(t)
+        t = GradientLabel("Engine Hub"); t.setObjectName("title"); v.addWidget(t)
         self.bar = ReadAloudBar(self.ra); v.addWidget(self.bar)
         self.bar.setVisible(S.get("read_aloud_buttons", True))
         top = QHBoxLayout(); v.addLayout(top)

@@ -101,6 +101,11 @@ def glossy_icon(size=256, hue=QColor("#27b6ff")):
 
 
 def app_icon():
+    f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
+    if os.path.isfile(f):
+        ic = QIcon(f)
+        if not ic.isNull():
+            return ic
     ic = QIcon()
     for sz in (16, 24, 32, 48, 64, 128):
         ic.addPixmap(glossy_icon(sz * 2))

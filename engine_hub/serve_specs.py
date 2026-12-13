@@ -235,6 +235,22 @@ def _llama2c(cfg, hw, port):
             "cwd": None, "env": {"ENGINE_HUB_ROOT": engine_root()}, "ready": ["/health"], "alias": os.path.basename(model)}
 
 
+def _transformers_js(cfg, hw, port):
+    import shutil
+    node = shutil.which("node")
+    base = os.path.join(engine_root(), "transformers_js")
+    if not node:
+        raise RuntimeError("Transformers.js needs Node.js. Install Node.js first.")
+    if not os.path.isdir(os.path.join(base, "node_modules", "@huggingface", "transformers")):
+        raise RuntimeError("Transformers.js is not installed. Press Install for it in the Hub first.")
+    model = need_model(cfg, None, "a Transformers.js model folder (it holds an onnx folder)")
+    if not os.path.isdir(os.path.join(model, "onnx")):
+        raise RuntimeError("Transformers.js needs a model folder that holds an onnx folder.")
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "servers", "tjs_server.mjs")
+    return {"args": [node, script, base, model, str(port), "q4"], "cwd": base, "env": {}, "ready": ["/health"],
+            "alias": os.path.basename(model)}
+
+
 def _pip_check(eid, module, pretty):
     if not has_module_for(eid, module):
         raise RuntimeError(f"{pretty} is not installed. Press Install for it in the Hub first.")
@@ -396,7 +412,7 @@ WSL_TABLE = {
     "sglang": dict(pretty="SGLang", venv=WSL_HOME + "/sglang/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
                    cmd="python -m sglang.launch_server --model-path {model} --host 0.0.0.0 --port {port} --context-length {ctx} --served-model-name {alias} --mem-fraction-static 0.5"),
     "aphrodite": dict(pretty="Aphrodite", venv=WSL_HOME + "/aphrodite/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
-                      cmd="aphrodite run {model} --host 0.0.0.0 --port {port} --max-model-len {ctx} --served-model-name {alias} --gpu-memory-utilization 0.3 --enforce-eager"),
+                      cmd="sonar serve {model} --host 0.0.0.0 --port {port} --max-model-len {ctx} --served-model-name {alias} --gpu-memory-utilization 0.3 --enforce-eager"),
     "tensorrt_llm": dict(pretty="TensorRT-LLM", venv=WSL_HOME + "/tensorrt_llm/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
                          pre="export LD_LIBRARY_PATH=$HOME/hub_engines/tensorrt_llm/mpi/root/usr/lib/x86_64-linux-gnu:$HOME/hub_engines/tensorrt_llm/mpi/root/usr/lib/x86_64-linux-gnu/openmpi/lib:$LD_LIBRARY_PATH; export OPAL_PREFIX=$HOME/hub_engines/tensorrt_llm/mpi/root/usr; export PATH=$OPAL_PREFIX/bin:$PATH; export OPAL_LIBDIR=$OPAL_PREFIX/lib/x86_64-linux-gnu/openmpi/lib; export OPAL_DATADIR=$OPAL_PREFIX/share; export OMPI_MCA_btl=self,vader,tcp; export OMPI_MCA_btl_vader_single_copy_mechanism=none; export OMPI_MCA_btl_tcp_if_include=lo; export OMPI_MCA_oob_tcp_if_include=lo; export OMPI_MCA_orte_base_help_aggregate=0; ",
                          cmd="trtllm-serve {model} --host 0.0.0.0 --port {port}"),
@@ -413,7 +429,7 @@ WSL_TABLE = {
     "lorax": dict(pretty="LoRAX", venv=WSL_HOME + "/lorax/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
                   cmd="lorax-launcher --model-id {model} --hostname 0.0.0.0 --port {port}"),
     "ktransformers": dict(pretty="KTransformers", venv=WSL_HOME + "/ktransformers/venv", what="a Hugging Face model folder", ready=["/v1/models", "/health"],
-                          cmd="ktransformers --model_path {model} --host 0.0.0.0 --port {port}"),
+                          cmd="kt run --model-path {model} --host 0.0.0.0 --port {port} --served-model-name {alias}"),
 }
 
 
@@ -448,7 +464,7 @@ SPECS = {
     "koboldcpp": _kobold, "llamafile": _llamafile, "llama_swap": _llama_swap, "ik_llama_cpp": _ik,
     "llama_cpp_python": _llama_cpp_python, "litgpt": _litgpt,
     "kinetic": _kinetic, "rai": _rai, "bitnet_cpp": _bitnet, "llama2_c": _llama2c,
-    "tabbyapi": _tabbyapi, "exllamav2": _exllamav2, "exllamav3": _exllamav3, "mistral_rs": _mistralrs,
+    "tabbyapi": _tabbyapi, "exllamav2": _exllamav2, "exllamav3": _exllamav3, "mistral_rs": _mistralrs, "transformers_js": _transformers_js,
     "onnxruntime_genai": _lib("onnxruntime_genai", "onnxruntime_genai", "ONNX Runtime GenAI", "a model folder made for ONNX Runtime GenAI (it holds genai_config.json)"),
     "openvino_genai": _lib("openvino_genai", "openvino_genai", "OpenVINO GenAI", "an OpenVINO model folder"),
     "mnn": _lib("mnn", "MNN", "MNN", "an MNN model folder (it holds config.json)"),
@@ -464,7 +480,6 @@ NO_SERVER = {
     "reflex": "Reflex is source code (a research engine) that has to be built before it can serve. The Hub cannot build it yet.",
     "candle": "Candle is a library for programmers. It has no server of its own to start.",
     "burn": "Burn is a library for programmers. It has no server of its own to start.",
-    "transformers_js": "Transformers.js runs inside a web page or Node program. It has no server of its own to start.",
     "webllm": "WebLLM runs inside a web page. It has no server of its own to start.",
     "strata": "Strata is started by the Claude desktop app, not by the Hub. The Hub shows what Strata uses and never starts or stops it.",
 }

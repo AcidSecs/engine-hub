@@ -4,11 +4,11 @@ ENGINES_B = [
     {
         "id": "vllm", "name": "vLLM", "runs": "native", "get": "pip:vllm",
         "link": "https://github.com/vllm-project/vllm",
-        "short": "A high-throughput server engine for many users at once. Not installed on this PC; it is built for Linux and normally runs inside WSL.",
+        "short": "A high-throughput server engine for many users at once. It is built for Linux, so on this PC it runs inside WSL (Ubuntu), where it is installed.",
         "how": "vLLM keeps the model on the graphics card and manages the attention memory (the KV cache) in small pages, so memory is not wasted. It batches many requests together while they run (continuous batching), so the card is always busy. It reads Hugging Face model folders and many quantization formats such as AWQ, GPTQ and FP8, and offers an OpenAI style web server.",
         "why": "When several people or programs ask at the same time, vLLM serves far more tokens per second than a single-user engine.",
         "best": "Serving a model to many users or many parallel agent calls. Models in Hugging Face format that fit in video memory.",
-        "when": "Use it for batch jobs and multi-user serving. Do not use it when the model is bigger than video memory; use llama.cpp or Strata there. Windows support is not the main path for vLLM, so it may need a special build; it is not installed on this PC.",
+        "when": "Use it for batch jobs and multi-user serving. Do not use it when the model is bigger than video memory; use llama.cpp or Strata there. Windows support is not the main path for vLLM, so the Hub runs it inside WSL, where it is installed and tested.",
     },
     {
         "id": "lmdeploy", "name": "LMDeploy (TurboMind)", "runs": "check", "get": "pip:lmdeploy",

@@ -56,6 +56,22 @@ Adding an engine means adding one entry.
 
 Engines are downloaded to `%USERPROFILE%\AI_Engines` by default. Set the environment variable `ENGINE_HUB_ROOT` to use another folder.
 
+## Engines that start from the Hub, and the Install button
+
+Pick an engine, pick a model file or folder, press **Start**. The Hub starts the engine, waits until it answers, and stops it when you press Stop.
+An engine that is not set up yet shows an **Install** button; it runs the engine's recipe (`engine_hub\installer.py`) and leaves a small `.ok` file in `AI_Engines\installed`.
+
+Tested live through the Hub with a real model (start, answer, speed, stop, graphics memory released):
+llama.cpp, KoboldCpp, llamafile, llama-swap, llama-cpp-python, ik_llama.cpp, BitNet.cpp, llama2.c, mistral.rs, MNN, OpenVINO GenAI,
+ONNX Runtime GenAI, Transformers.js (Node), LitGPT, AirLLM, RAI, Kinetic (all on Windows); vLLM, SGLang, TensorRT-LLM, DeepSpeed-MII,
+LightLLM, LMDeploy, Modular MAX (processor only) and Aphrodite (now called Sonar) inside WSL.
+
+Written but not run live on this PC: KTransformers (needs a Mixture-of-Experts model and an AVX-512 processor), TabbyAPI with ExLlamaV2/V3 (needs an EXL model),
+Text Generation Inference and LoRAX (Linux source builds, no pip package). Strata, Speedy and PolyStrata are Strata-family engines for very large models;
+Candle and Burn are libraries; Reflex needs a CUDA compiler build; WebLLM runs only in a browser. Each of these shows its plain reason on its page.
+
+Engines that run in WSL live in `~/hub_engines/<id>/venv`; Windows ones in `AI_Engines\venvs\<id>`. Tests: `python tools\test_serve_specs.py`, `tools\test_start_buttons.py`, `tools\test_updates.py`.
+
 ## Engines are not included
 
 This repository holds only the Hub and its catalog. Each engine keeps its own licence and is downloaded from its own project page.

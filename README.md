@@ -48,3 +48,14 @@ Read the licence of any engine before you use it in a product.
 ## Status
 
 Early version. Apple-only engines are not listed yet.
+
+## What is in the window
+
+- Menu bar: File (profiles per model, export/import), View (text size, 10 skins, legend, tooltips), Tools (Auto Mode, Optimize, Check this setup, Start/Stop), Help (About, feedback and support).
+- Header: numbered GPUs with VRAM per card, colour legend (tensor, pipeline, both, neither), CUDA/ROCm/oneAPI/Vulkan/MUSA/CANN chips, CPU with P and E cores, memory sticks.
+- Memory plan, Why this choice, Performance (estimated vs measured, each saved run improves the estimate).
+- MoE tab: only for mixture-of-experts models (grayed out otherwise): experts, shared experts, active size, where each part sits.
+- One-click Start/Stop for llama.cpp (including --n-cpu-moe for experts that do not fit).
+
+Support: support@asp-inc.ca - Feedback: feedback@asp-inc.ca
+

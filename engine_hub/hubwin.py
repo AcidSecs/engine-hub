@@ -775,7 +775,7 @@ class Hub(QMainWindow):
         gb = prof.get("size_gb") or 0.0
         gpus = [dict(g, n=i + 1) for i, g in enumerate(self.hw.get("gpus", []))]
         p = perf.plan(gpus, gb, cfg.get("context_k_tokens") or 8, bool(cfg.get("tensor_parallel")),
-                      bool(cfg.get("pipeline_parallel")), S.get("plan_without_others", False))
+                      bool(cfg.get("pipeline_parallel")), S.get("plan_without_others", False), cpu_only=(cfg.get("gpu_layers") == "cpu"))
         return p, cfg
 
     def estimate(self):
@@ -783,7 +783,10 @@ class Hub(QMainWindow):
         if not p:
             return None
         d = self.hw.get("detail", {})
-        est, note = perf.estimate_tok_s(p, perf.ram_bw(d.get("ram_modules"), self.hw.get("ram_speed", 0)))
+        mi = moe.info(cfg.get("model", "")); frac = 1.0
+        if mi and p.get("model_gb"):
+            frac = moe.split_gb(mi, p["model_gb"])["active"] / p["model_gb"]
+        est, note = perf.estimate_tok_s(p, perf.ram_bw(d.get("ram_modules"), self.hw.get("ram_speed", 0)), frac)
         fac, n = executor.calibration(self.cur_id)
         adj = est * fac if (est and fac) else est
         mem = sum(r["model"] + r["ctx"] + r["runtime"] for r in p["rows"])

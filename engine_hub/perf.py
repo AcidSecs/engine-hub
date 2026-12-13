@@ -48,7 +48,7 @@ def ram_bw(modules, speed=0):
     return sp * 8 * ch / 1000.0
 
 
-def plan(gpus, model_gb, ctx_k, tp=False, pp=False, ignore_others=False):
+def plan(gpus, model_gb, ctx_k, tp=False, pp=False, ignore_others=False, cpu_only=False):
     """Split the model and its context over the NVIDIA cards. Returns a dict:
     rows (one per card: total, other, model, ctx, runtime, free), need, spill (GB that goes to system RAM)."""
     cards = [g for g in gpus if g.get("total_gb")]
@@ -59,6 +59,10 @@ def plan(gpus, model_gb, ctx_k, tp=False, pp=False, ignore_others=False):
         other = 0.0 if ignore_others else (g.get("used_gb") or 0.0)
         rows.append({"n": g.get("n", i + 1), "name": g["name"], "total": g["total_gb"], "other": other,
                      "model": 0.0, "ctx": 0.0, "runtime": 0.0, "free": 0.0, "used_by_plan": False})
+    if cpu_only and rows and need > 0:
+        for r in rows:
+            r["free"] = max(r["total"] - r["other"], 0.0)
+        return {"rows": rows, "need": need, "kv": kv, "model_gb": model_gb, "spill": need, "mode": "cpu"}
     if not rows or need <= 0:
         for r in rows:
             r["free"] = max(r["total"] - r["other"], 0.0)
@@ -92,7 +96,7 @@ def plan(gpus, model_gb, ctx_k, tp=False, pp=False, ignore_others=False):
             "mode": "tensor" if (multi and tp) else ("pipeline" if multi else "single")}
 
 
-def estimate_tok_s(p, ram_bandwidth):
+def estimate_tok_s(p, ram_bandwidth, active_frac=1.0):
     """Upper-bound style estimate: each new word reads the whole model once, so
     time per token = sum of (GB read on a device / that device's bandwidth). Real speed is lower (x0.7 used).
     Returns (tok_per_s or None, note)."""
@@ -113,6 +117,7 @@ def estimate_tok_s(p, ram_bandwidth):
         total_time += (p["spill"] * model_gb / need) / ram_bandwidth
     if total_time <= 0:
         return None, "Nothing to estimate."
+    total_time *= max(min(active_frac, 1.0), 0.01)
     return 0.7 / total_time, ("Rough guess: memory speed divided by model size, times 0.7. "
                               "Mixture-of-experts models read only part of the model per word, so they can be much faster.")
 

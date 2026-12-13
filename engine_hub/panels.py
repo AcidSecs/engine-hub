@@ -166,6 +166,14 @@ class Fold(QWidget):
         self.body.setText(text)
 
 
+def shrinkable(w):
+    """Lets every label inside w get narrower than its text (the window fits instead of scrolling)."""
+    from PySide6.QtWidgets import QSizePolicy
+    for lab in w.findChildren(QLabel):
+        lab.setMinimumWidth(0)
+        lab.setSizePolicy(QSizePolicy.Ignored, lab.sizePolicy().verticalPolicy())
+
+
 class Dimms(QWidget):
     """One small card per memory stick: slot, size, type and speed, maker, channel."""
     def __init__(self):
@@ -188,7 +196,7 @@ class Dimms(QWidget):
             lay.addWidget(t); lay.addWidget(s)
             f.setToolTip(f"Stick {i + 1}: {m['slot']}\n{m['gb']} GB {m['type']} {m['kind']} at {m['speed']} MT/s\n"
                          f"Maker: {m['maker']}\nPart number: {m['part'] or 'not reported'}\nChannel: {m['channel'] or 'not reported'}")
-            self.h.addWidget(f, 1)
+            shrinkable(f); f.setMinimumWidth(0); self.h.addWidget(f, 1)
 
 
 class Budget(QWidget):

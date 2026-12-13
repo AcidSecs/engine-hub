@@ -166,6 +166,7 @@ class Hub(QMainWindow):
         z = S.get("zoom", 100) / 100.0
         root = QWidget(); root.setObjectName("root")
         page = QScrollArea(); page.setObjectName("page"); page.setWidgetResizable(True); page.setFrameShape(QFrame.NoFrame)
+        page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); page.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         page.setWidget(root); self.setCentralWidget(page)       # small windows scroll instead of squeezing the contents
         v = QVBoxLayout(root); v.setContentsMargins(22, 10, 22, 8); v.setSpacing(10)
         v.addLayout(self.build_header(z))
@@ -243,7 +244,7 @@ class Hub(QMainWindow):
             self.gpu_snap = []; self.gpu_who_worker = None
         elif getattr(self, "_who_html", ""):
             self.gpu_who.setText(self._who_html)
-        v.addWidget(self.gpu_who)
+        self.gpu_who.setVisible(False); v.addWidget(self.gpu_who)
         return card
 
     def build_buttons(self):
@@ -265,7 +266,7 @@ class Hub(QMainWindow):
         return r
 
     def build_left(self):
-        card = QFrame(); card.setObjectName("card"); card.setMinimumWidth(380)
+        card = QFrame(); card.setObjectName("card"); card.setMinimumWidth(300)
         v = QVBoxLayout(card); v.setContentsMargins(14, 12, 14, 12); v.setSpacing(8)
         top = QHBoxLayout()
         t = QLabel("Available Engines"); t.setStyleSheet("font-size:18px;font-weight:600")
@@ -320,6 +321,7 @@ class Hub(QMainWindow):
         self.run_btn = QPushButton("▶  Start"); self.run_btn.clicked.connect(self.toggle_engine)
         self.use_btn = QPushButton("Use this engine"); self.use_btn.setObjectName("primary"); self.use_btn.clicked.connect(lambda: self.use_selected())
         self.open_btn = QPushButton("Project page"); self.open_btn.clicked.connect(self.open_link)
+        self.name_lab.setMinimumWidth(1); self.pill.setMinimumWidth(1)
         head.addWidget(self.name_lab); head.addWidget(self.pill); head.addStretch()
         head.addWidget(self.run_btn); head.addWidget(self.use_btn); head.addWidget(self.open_btn)
         v.addLayout(head)
@@ -381,6 +383,7 @@ class Hub(QMainWindow):
         self.plan_sum = QLabel(""); self.plan_sum.setWordWrap(True); self.plan_sum.setTextFormat(Qt.RichText)
         pv.addWidget(self.plan_sum)
         self.budget = panels.Budget(); sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sc.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         sc.setWidget(self.budget); pv.addWidget(sc, 1)
         self.plan_note = QLabel(""); self.plan_note.setWordWrap(True); self.plan_note.setStyleSheet(f"color:{C.DIM};font-size:12px")
         pv.addWidget(self.plan_note)
@@ -438,6 +441,7 @@ class Hub(QMainWindow):
         self.s_speed = self.strip_cell(sh, "gauge", "Measured speed")
         v.addWidget(strip)
         self.dimms = panels.Dimms(); v.addWidget(self.dimms)
+        panels.shrinkable(strip)
         return card
 
     def bar_cell(self, row, title, first=False):
@@ -759,6 +763,11 @@ class Hub(QMainWindow):
         if not d:
             return
         self.gpu_snap = d["snap"]
+        self.gpu_idle = gpuusers.idle_notes(d["snap"])
+        try:
+            self.refresh_plan()
+        except Exception:
+            log.exception("bars failed")
         html = gpuusers.compact_html(d["snap"], d["gpus"], C.DIM)
         self._who_html = (html if html else
                           f"<span style='color:{C.DIM}'>No video memory numbers found for the cards.</span>")
@@ -925,7 +934,7 @@ class Hub(QMainWindow):
             if cs and not p.get("model_gb"):
                 # nothing picked yet: show what the running engine really holds, in the model / context / overhead colours
                 r["model"], r["ctx"], r["runtime"], r["other"] = cs["model"], cs["ctx"], cs["runtime"], cs["other"]
-                r["run_label"] = (cs["label"] + " running (" + ("measured" if cs["measured"] else "estimated") + ")") if cs["label"] else ""
+                r["run_label"] = (cs["label"] + " running (" + ("measured" if cs["measured"] else "estimated") + ")" + getattr(self, "gpu_idle", {}).get(r["n"] - 1, "")) if cs["label"] else ""
                 r["other_label"] = "other programs"
                 r["free"] = max(r["total"] - cs["model"] - cs["ctx"] - cs["runtime"] - cs["other"], 0.0)
         self.budget.set_plan(p)

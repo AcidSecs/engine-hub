@@ -370,3 +370,25 @@ def compact_html(snap, gpus, dim="#8aa0c0"):
     if who:
         lines.append(" · ".join(w[1] for w in who))
     return "<br>".join(lines)
+
+
+def idle_notes(snap):
+    """{card: ' · idle · nothing is using it (last request 29 h ago)'} for the bar titles."""
+    import time
+    out = {}
+    for s in snap:
+        b = s.get("busy")
+        note = ""
+        if b is not None:
+            note = " · idle" if b == 0 else f" · busy {b}%"
+        for q in s["programs"]:
+            info = q.get("info") or {}
+            if "busy" in info:
+                if info["busy"] or info.get("queued"):
+                    note += " · in use right now"
+                else:
+                    lr = info.get("last_request")
+                    note += " · nothing is using it" + (f" (last request {_ago(time.time() - lr)} ago)" if lr else "")
+                break
+        out[s["card"]] = note
+    return out

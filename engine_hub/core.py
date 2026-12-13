@@ -40,7 +40,8 @@ VERSION = "1.0"
 REPO_URL = "https://github.com/AcidSecs/engine-hub"
 DEVELOPER = "Soroosh Hedayat"
 COMPANIES = "Acid Secs Productions Inc. & VectorNine Systems Inc."
-SUPPORT_EMAIL = "soroosh.hedayat@vectorninesystems.ca"
+SUPPORT_EMAIL = "support@asp-inc.ca"
+FEEDBACK_EMAIL = "feedback@asp-inc.ca"
 TP_COLOR = "#35e0b0"; PP_COLOR = "#ffb347"; NO_COLOR = "#6b7a96"   # tensor, pipeline, neither (same in every skin)
 skins.apply(skins.DEFAULT, sys.modules[__name__])
 

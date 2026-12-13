@@ -14,14 +14,14 @@ def support_email():
     return (S.get("support_email") or "").strip() or C.SUPPORT_EMAIL
 
 
-def mailto(subject="Engine Hub feedback", extra=""):
+def mailto(subject="Engine Hub feedback", extra="", to=None):
     body = (f"{extra}\n\n---\nEngine Hub {C.VERSION}\nWindows: {platform.version()}\n"
             "(Please describe what you were doing and what you expected. Add a screenshot if you can.)\n")
-    return f"mailto:{support_email()}?subject={urllib.parse.quote(subject)}&body={urllib.parse.quote(body)}"
+    return f"mailto:{to or support_email()}?subject={urllib.parse.quote(subject)}&body={urllib.parse.quote(body)}"
 
 
-def open_mail(subject="Engine Hub feedback", extra=""):
-    os.startfile(mailto(subject, extra))
+def open_mail(subject="Engine Hub feedback", extra="", to=None):
+    os.startfile(mailto(subject, extra, to))
 
 
 def system_text(hw):
@@ -48,14 +48,15 @@ class AboutDialog(QDialog):
                    f"{C.COMPANIES}<br>© 2026. Released under the MIT licence.</div>")
         t.setTextFormat(Qt.RichText); t.setAlignment(Qt.AlignCenter); t.setWordWrap(True); v.addWidget(t)
         row = QHBoxLayout(); v.addLayout(row)
-        for text, fn in (("Send feedback or get support", lambda: open_mail("Engine Hub feedback")),
+        for text, fn in (("Send feedback", lambda: open_mail("Engine Hub feedback", "", C.FEEDBACK_EMAIL)),
+                         ("Get support", lambda: open_mail("Engine Hub support")),
                          ("Project page on GitHub", lambda: os.startfile(C.REPO_URL)),
                          ("Read the licence", self.licence)):
             b = QPushButton(text); b.clicked.connect(fn); row.addWidget(b)
         row2 = QHBoxLayout(); v.addLayout(row2)
         cp = QPushButton("Copy system details for a support email"); cp.clicked.connect(self.copy_sys); row2.addWidget(cp)
         ok = QPushButton("Close"); ok.clicked.connect(self.accept); row2.addWidget(ok)
-        em = QLabel(f"<span style='color:{C.DIM}'>Support email: {support_email()}</span>"); em.setAlignment(Qt.AlignCenter); v.addWidget(em)
+        em = QLabel(f"<span style='color:{C.DIM}'>Support: {support_email()} · Feedback: {C.FEEDBACK_EMAIL}</span>"); em.setAlignment(Qt.AlignCenter); v.addWidget(em)
 
     def licence(self):
         f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "LICENSE")

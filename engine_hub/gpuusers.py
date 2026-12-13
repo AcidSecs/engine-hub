@@ -22,7 +22,9 @@ $ids=@($p|ForEach-Object{$_.pid}|Sort-Object -Unique)
 $procs=@()
 foreach($i in $ids){ $c=Get-CimInstance Win32_Process -Filter "ProcessId=$i"
   $w=(Get-Process -Id $i).WorkingSet64
-  if($c){$procs+=[pscustomobject]@{pid=$i;name=$c.Name;path=$c.ExecutablePath;cmd=$c.CommandLine;ram_mb=[math]::Round($w/1MB)}}}
+  $pp=$null; if($c){$pp=Get-CimInstance Win32_Process -Filter "ProcessId=$($c.ParentProcessId)"}
+  if($c){$procs+=[pscustomobject]@{pid=$i;name=$c.Name;path=$c.ExecutablePath;cmd=$c.CommandLine;ram_mb=[math]::Round($w/1MB);
+    ppid=[int]$c.ParentProcessId;pname=$pp.Name;pcmd=$pp.CommandLine}}}
 [pscustomobject]@{p=$p;a=$a;procs=$procs}|ConvertTo-Json -Depth 4 -Compress
 """
 
@@ -86,6 +88,72 @@ def describe(cmd, exe):
     return path, name, ctx
 
 
+_CUDA_LINE = re.compile(r"CUDA(\d+) layers \[(\d+), (\d+)\](?: \+ head)?: weights ([\d.]+) GB, experts ([\d.]+) GB "
+                        r"\((\d+) of (\d+) in VRAM\), caches ([\d.]+) GB(?:, (\d+) MiB free)?")
+
+
+def _http_json(url, timeout=3):
+    try:
+        import urllib.request
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8", "replace"))
+    except Exception:
+        return None
+
+
+def strata_info(pr):
+    """What a Strata engine reports about itself: per card weights / experts / caches (its own log), and its activity
+    (its local web address). Returns {} for any other program. Reads only; nothing is changed."""
+    pcmd = pr.get("pcmd") or ""
+    if "serve.server" not in pcmd and "strata" not in (pr.get("name") or "").lower():
+        return {}
+    info = {"owner": f"{pr.get('pname') or 'parent'} (pid {pr.get('ppid')})"}
+    mp = re.search(r"--port\s+(\d+)", pcmd); host = re.search(r"--host\s+(\S+)", pcmd)
+    cfgp = re.search(r"--config\s+(\"[^\"]+\"|\S+)", pcmd)
+    cfg = {}
+    try:
+        if cfgp:
+            with open(cfgp.group(1).strip('"'), encoding="utf-8") as fh:
+                cfg = json.load(fh)
+    except Exception:
+        cfg = {}
+    port = mp.group(1) if mp else str(cfg.get("port") or "")
+    base = f"http://{(host.group(1) if host else '127.0.0.1')}:{port}" if port else ""
+    if base:
+        st = _http_json(base + "/status"); met = _http_json(base + "/metrics"); v1 = _http_json(base + "/v1/status")
+        if st is not None:
+            info["busy"] = bool(st.get("busy")); info["queued"] = st.get("queued", 0)
+        if v1:
+            info["uptime_s"] = v1.get("uptime_s"); info["model"] = v1.get("model")
+            info["serving"] = (v1.get("concurrency") or {}).get("serving")
+        if met:
+            reqs = met.get("requests") or []
+            tot = met.get("totals") or {}
+            info["requests_total"] = tot.get("requests"); info["last_request"] = reqs[0].get("time") if reqs else None
+            eng = met.get("engine") or {}
+            info["kv"] = eng.get("kv"); info["context"] = eng.get("context")
+    # per-card split from the engine's own log (the last start only)
+    order = cfg.get("gpu") or []
+    logp = cfg.get("log") or ""
+    split = {}
+    try:
+        if logp and os.path.isfile(logp):
+            with open(logp, "rb") as fh:
+                fh.seek(0, 2); size = fh.tell(); fh.seek(max(0, size - 400000))
+                txt = fh.read().decode("utf-8", "replace")
+            start = txt.rfind("engine started")
+            for m in _CUDA_LINE.finditer(txt[start if start >= 0 else 0:]):
+                cuda = int(m.group(1))
+                card = order[cuda] if cuda < len(order) else cuda
+                split[card] = {"weights": float(m.group(4)), "experts": float(m.group(5)), "experts_on": int(m.group(6)),
+                               "experts_all": int(m.group(7)), "caches": float(m.group(8)),
+                               "layers": f"{m.group(2)}-{m.group(3)}"}
+    except Exception:
+        split = {}
+    info["split"] = split
+    return info
+
+
 def snapshot(gpus):
     """gpus: list of {total_gb, used_gb} in nvidia-smi order (index 0 is the first card).
     Returns [{"card": i, "used_gb": x, "programs": [{pid, name, exe, gb, model, model_path, model_gb, ctx}]}]"""
@@ -115,6 +183,7 @@ def snapshot(gpus):
         util = [int(x.strip()) for x in u.splitlines() if x.strip().isdigit()]
     except Exception:
         pass
+    info_by_pid = {}
     out = []
     for i, g in enumerate(gpus):
         progs = []
@@ -126,57 +195,118 @@ def snapshot(gpus):
             progs.append({"pid": x["pid"], "name": pr.get("name") or f"process {x['pid']}", "exe": pr.get("path") or "",
                           "gb": round(x["mb"] / 1024.0, 1), "model": mname, "model_path": path,
                           "model_gb": _size_gb(path) if path else 0.0, "ctx": ctx,
-                          "ram_gb": round((pr.get("ram_mb") or 0) / 1024.0, 1)})
+                          "ram_gb": round((pr.get("ram_mb") or 0) / 1024.0, 1),
+                          "parent": f"{pr.get('pname') or '?'} (pid {pr.get('ppid')})",
+                          "info": info_by_pid.setdefault(x["pid"], strata_info(pr))})
         progs.sort(key=lambda z: -z["gb"])
         out.append({"card": i, "used_gb": g.get("used_gb") or 0.0, "programs": progs, "busy": util[i] if i < len(util) else None})
     return out
 
 
+def _ago(sec):
+    sec = max(int(sec), 0)
+    if sec < 90: return f"{sec} s"
+    if sec < 5400: return f"{sec // 60} min"
+    if sec < 172800: return f"{sec / 3600:.0f} h"
+    return f"{sec / 86400:.0f} days"
+
+
+def _split_for(p, card, share):
+    """(weights, context, overhead, source) in GB for one program on one card. Measured when the engine reports it,
+    otherwise an estimate from the model size and the context."""
+    sp = (p.get("info") or {}).get("split", {}).get(card)
+    if sp:
+        model = sp["weights"] + sp["experts"]
+        ctx = sp["caches"]
+        over = max(p["gb"] - model - ctx, 0.0)
+        return model, ctx, over, "measured: the engine's own log", sp
+    if p.get("model_gb", 0) > 0 and p["model_gb"] <= (p.get("total_gb") or p["gb"]) + 0.5:
+        model = p["model_gb"] * share
+        ctx = 0.0
+        if p.get("ctx"):
+            try:
+                import perf
+                ctx = perf.kv_cache_gb(p["ctx"] / 1024.0, p["model_gb"]) * share
+            except Exception:
+                ctx = 0.0
+        over = max(p["gb"] - model - ctx, 0.0)
+        return model, ctx, over, "estimate: the engine does not report it", None
+    return None
+
+
 def explain_html(snap, gpus, dim="#8aa0c0"):
-    """Plain-words text for the page: per card, which program, which model, context and memory."""
+    """Plain-words text for the page: per card, which program, which model, context, and how its memory splits
+    into model weights, context and engine overhead; plus whether anything is using the program right now."""
+    import time
     if not snap:
         return ""
-    lines = []
-    seen_models = {}
+    totals = {}
+    for s in snap:
+        for q in s["programs"]:
+            totals[q["pid"]] = totals.get(q["pid"], 0.0) + q["gb"]
+    lines, seen = [], {}
     for s in snap:
         g = gpus[s["card"]] if s["card"] < len(gpus) else {}
         used = s["used_gb"]
         head = f"<b>GPU {s['card'] + 1} {g.get('name', '')}</b>: {used:.1f} GB used of {g.get('total_gb', 0):.1f} GB"
+        b = s.get("busy")
+        if b is not None:
+            head += (" · <span style='color:#ffb347'><b>idle right now (0% busy), memory still held</b></span>" if b == 0
+                     else f" · busy {b}%")
         if not s["programs"]:
             lines.append(head + (f" <span style='color:{dim}'>(nothing named; Windows itself or a program Windows does not list)</span>" if used > 0.3 else " (free)"))
             continue
-        b = s.get("busy")
-        if b is not None:
-            head += (f" · <span style='color:#ffb347'><b>idle right now (0% busy), memory still held</b></span>" if b == 0
-                     else f" · busy {b}%")
         lines.append(head)
         named = 0.0
         for p in s["programs"]:
             named += p["gb"]
+            p["total_gb"] = totals.get(p["pid"], p["gb"])
             bit = f"&nbsp;&nbsp;• <b>{p['name']}</b> (pid {p['pid']}) holds {p['gb']:.1f} GB"
             if p["model"]:
                 bit += f" · model <b>{p['model']}</b>"
-                seen_models.setdefault(p["pid"], p)
+                seen.setdefault(p["pid"], p)
             if p["ctx"]:
                 bit += f" · context {p['ctx']:,} tokens"
             lines.append(bit)
+            share = p["gb"] / p["total_gb"] if p["total_gb"] else 1.0
+            r = _split_for(p, s["card"], share)
+            if r:
+                model, ctx, over, src, sp = r
+                tail = (f" ({sp['experts_on']:,} of {sp['experts_all']:,} experts here, layers {sp['layers']})" if sp else "")
+                lines.append(f"&nbsp;&nbsp;&nbsp;&nbsp;→ model weights <b>{model:.1f} GB</b>{tail} · context memory <b>{ctx:.2f} GB</b> · "
+                             f"engine overhead <b>{over:.1f} GB</b> <span style='color:{dim}'>({src})</span>")
+            else:
+                lines.append(f"&nbsp;&nbsp;&nbsp;&nbsp;→ <span style='color:{dim}'>this engine does not report its split and the model "
+                             "is larger than the cards, so no honest split can be given</span>")
         rest = used - named
         if rest > 0.5:
             lines.append(f"&nbsp;&nbsp;• <span style='color:{dim}'>Windows and other small programs: about {rest:.1f} GB</span>")
-    # one split per program that spans the cards: weights on disk versus the rest (context + engine overhead)
-    for pid, p in seen_models.items():
-        total = sum(q["gb"] for s in snap for q in s["programs"] if q["pid"] == pid)
+    for pid, p in seen.items():
+        total = totals.get(pid, 0.0)
         cards = sum(1 for s in snap for q in s["programs"] if q["pid"] == pid)
         ram = f" It also holds {p['ram_gb']:.1f} GB of system RAM." if p.get("ram_gb") else ""
-        if p["model_gb"] > 0:
-            if p["model_gb"] > total + 1:
-                lines.append(f"<b>{p['name']}</b> in total: {total:.1f} GB measured on the {cards} card{'s' if cards != 1 else ''}. "
-                             f"The whole model is {p['model_gb']:.1f} GB on disk, so only part of it sits on the cards; the rest is read from system RAM and disk.{ram} "
-                             "The engine does not report how the card memory splits between weights, context and overhead.")
+        info = p.get("info") or {}
+        if p["model_gb"] > 0 and p["model_gb"] > total + 1:
+            lines.append(f"<b>{p['name']}</b> in total: {total:.1f} GB on the {cards} card{'s' if cards != 1 else ''}. "
+                         f"The whole model is {p['model_gb']:.1f} GB on disk, so only part of it sits on the cards; the rest is read from system RAM and disk.{ram}")
+        elif p["model_gb"] > 0:
+            lines.append(f"<b>{p['name']}</b> in total: {total:.1f} GB on {cards} card{'s' if cards != 1 else ''}; model files on disk {p['model_gb']:.1f} GB.{ram}")
+        # who is using it
+        who = [f"<b>Is anything using {p['name']}?</b>"]
+        if "busy" in info:
+            if info["busy"] or info.get("queued"):
+                who.append(f"Yes: it is answering a request right now ({info.get('queued', 0)} waiting).")
             else:
-                rest = max(total - p["model_gb"], 0.0)
-                lines.append(f"<b>{p['name']}</b> in total: {total:.1f} GB measured on {cards} card{'s' if cards != 1 else ''}. "
-                             f"Model files on disk: {p['model_gb']:.1f} GB. The remaining ~{rest:.1f} GB is context memory and engine overhead (an estimate; the engine does not report it).{ram}")
-        else:
-            lines.append(f"<b>{p['name']}</b> in total: {total:.1f} GB measured on {cards} card{'s' if cards != 1 else ''}.{ram}")
+                who.append("No request is running and none is waiting.")
+            lr = info.get("last_request"); up = info.get("uptime_s")
+            bits = []
+            if info.get("requests_total") is not None:
+                bits.append(f"{info['requests_total']} request{'s' if info['requests_total'] != 1 else ''} since it was loaded" + (f" {_ago(up)} ago" if up else ""))
+            if lr:
+                bits.append(f"the last one was {_ago(time.time() - lr)} ago")
+            if bits:
+                who.append("It has had " + "; ".join(bits) + ".")
+        who.append(f"Started by {p.get('parent')}" + (f" ({info['owner']})" if info.get("owner") and info["owner"] != p.get("parent") else "") +
+                   ". The engine does not record which chat or session sent each request.")
+        lines.append(" ".join(who))
     return "<br>".join(lines)

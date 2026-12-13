@@ -107,7 +107,7 @@ def asset(name):
 def app_icon():
     ic = QIcon()
     found = False
-    for sz in (16, 20, 24, 32, 48, 64):
+    for sz in (16, 20, 24, 32, 40, 48, 64):
         f = asset(f"tray_{sz}.png")
         if os.path.isfile(f):
             ic.addFile(f, QSize(sz, sz)); found = True
@@ -465,7 +465,7 @@ class Hub(QMainWindow):
         self.ra = ReadAloud(); self.tray_cb = None
         root = QWidget(); self.setCentralWidget(root)
         v = QVBoxLayout(root)
-        pic = QLabel(); _lg = QPixmap(asset("logo.png")) if os.path.isfile(asset("logo.png")) else glossy_icon(148); pic.setPixmap(_lg.scaled(120, 120, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        pic = QLabel(); _lg = QPixmap(asset("logo.png")) if os.path.isfile(asset("logo.png")) else glossy_icon(148); pic.setPixmap(_lg.scaled(146, 146, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         pic.setAlignment(Qt.AlignCenter); v.addWidget(pic)
         t = GradientLabel("Engine Hub"); t.setObjectName("title"); v.addWidget(t)
         self.bar = ReadAloudBar(self.ra); v.addWidget(self.bar)

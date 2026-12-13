@@ -168,7 +168,7 @@ class Hub(QMainWindow):
         page = QScrollArea(); page.setObjectName("page"); page.setWidgetResizable(True); page.setFrameShape(QFrame.NoFrame)
         page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); page.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         page.setWidget(root); self.setCentralWidget(page)       # small windows scroll instead of squeezing the contents
-        v = QVBoxLayout(root); v.setContentsMargins(22, 10, 22, 22); v.setSpacing(10)
+        v = QVBoxLayout(root); v.setContentsMargins(22, 10, 22, 34); v.setSpacing(10)
         v.addLayout(self.build_header(z))
         v.addLayout(self.build_buttons())
         body = QHBoxLayout(); body.setSpacing(14); v.addLayout(body, 1)
@@ -466,7 +466,7 @@ class Hub(QMainWindow):
         return val
 
     def build_status_bar(self):
-        bar = QFrame(); bar.setObjectName("bar"); h = QHBoxLayout(bar); h.setContentsMargins(4, 6, 4, 8); h.setSpacing(14); bar.setMinimumHeight(34)
+        bar = QFrame(); bar.setObjectName("bar"); h = QHBoxLayout(bar); h.setContentsMargins(4, 6, 4, 14); h.setSpacing(14); bar.setMinimumHeight(44)
         d = QLabel("●"); d.setStyleSheet(f"color:{C.GREEN};font-size:14px")
         ready = QLabel("Ready"); ready.setStyleSheet(f"color:{C.GREEN};font-weight:600")
         self.opt_lab = QLabel(""); self.opt_lab.setStyleSheet(f"color:{C.DIM}")
@@ -931,10 +931,12 @@ class Hub(QMainWindow):
             names = sorted({q["name"] for q in sn["programs"]}) if sn else []
             r["other_label"] = ", ".join(names) if names else "other programs"
             cs = gpuusers.card_split(self.gpu_snap, r["n"] - 1) if sn else None
+            if cs and cs["label"]:
+                mdl = (" · model: " + ", ".join(cs["models"])) if cs.get("models") else ""
+                r["run_label"] = cs["label"] + mdl + " (" + ("measured" if cs["measured"] else "estimated") + ")" + getattr(self, "gpu_idle", {}).get(r["n"] - 1, "")
             if cs and not p.get("model_gb"):
                 # nothing picked yet: show what the running engine really holds, in the model / context / overhead colours
                 r["model"], r["ctx"], r["runtime"], r["other"] = cs["model"], cs["ctx"], cs["runtime"], cs["other"]
-                r["run_label"] = (cs["label"] + " running (" + ("measured" if cs["measured"] else "estimated") + ")" + getattr(self, "gpu_idle", {}).get(r["n"] - 1, "")) if cs["label"] else ""
                 r["other_label"] = "other programs"
                 r["free"] = max(r["total"] - cs["model"] - cs["ctx"] - cs["runtime"] - cs["other"], 0.0)
         self.budget.set_plan(p)

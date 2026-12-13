@@ -344,19 +344,23 @@ def card_split(snap, card):
         return None
     totals = _totals(snap)
     model = ctx = over = other = 0.0
-    names, measured = [], True
+    names, measured, models = [], True, []
     for p in sn["programs"]:
         p["total_gb"] = totals.get(p["pid"], p["gb"])
         share = p["gb"] / p["total_gb"] if p["total_gb"] else 1.0
         r = _split_for(p, card, share)
+        if p.get("model"):
+            models.append(re.sub(r"\.gguf$", "", p["model"], flags=re.I))
         if r:
             model += r[0]; ctx += r[1]; over += r[2]
             measured = measured and r[3].startswith("measured")
             names.append(p["name"])
         else:
             other += p["gb"]
+            names.append(p["name"])
     return {"model": model, "ctx": ctx, "runtime": over, "other": other,
-            "label": ", ".join(sorted(set(names))), "measured": measured}
+            "label": ", ".join(sorted(set(names))), "measured": measured,
+            "models": sorted(set(models))}
 
 
 def compact_html(snap, gpus, dim="#8aa0c0"):

@@ -11,6 +11,7 @@ import core as C
 from core import S, save_settings, log, ENGINES, BY_ID, engine_state, section_text, section_html, asset, glossy_icon, \
     hw_icon, Switch, TitleLabel, ReadAloud, ReadAloudBar, app_icon, setup_logging, crash_hook
 import moe
+import gpuusers
 import sysinfo, hwdetail, profiler, optimizer, executor, perf, launcher, skins, panels, dialogs
 from optimizer import QUESTIONS, choose_engine
 
@@ -46,6 +47,18 @@ class LiveWorker(QThread):
             self.done.emit(None)
 
 
+class GpuWhoWorker(QThread):
+    """Reads which programs hold video memory (hidden PowerShell, a few seconds, never blocks the window)."""
+    done = Signal(object)
+
+    def run(self):
+        try:
+            g = sysinfo.detect_gpus()
+            self.done.emit({"gpus": g, "snap": gpuusers.snapshot(g)})
+        except Exception:
+            log.exception("gpu users failed"); self.done.emit(None)
+
+
 class RunWorker(QThread):
     """Starts an engine and waits for it, or runs the speed test."""
     done = Signal(object)
@@ -76,6 +89,7 @@ class Hub(QMainWindow):
         self.build_menu()
         self.build_ui()
         QTimer.singleShot(200, self.detect_hardware)
+        QTimer.singleShot(2500, self.who_refresh)
         self.timer = QTimer(self); self.timer.timeout.connect(self.live_refresh); self.timer.start(15000)
         if not S.get("welcomed") and "--nowelcome" not in sys.argv:
             QTimer.singleShot(1500, self.welcome)
@@ -220,6 +234,16 @@ class Hub(QMainWindow):
         self.accel = panels.AccelChips(); self.legend = panels.Legend()
         cr.addWidget(self.accel, 3); cr.addWidget(self.legend, 3)
         self.chip_row.setVisible(S.get("show_legend", True)); v.addWidget(self.chip_row)
+        self.gpu_who = QLabel("Reading which programs use the video memory..."); self.gpu_who.setWordWrap(True)
+        self.gpu_who.setTextFormat(Qt.RichText); self.gpu_who.setToolTip(
+            "Which program holds the video memory on each card right now, which model it loaded, its context size "
+            "and how much memory it uses. Read from Windows, so it also sees engines the Hub did not start.")
+        self.gpu_who.setStyleSheet("font-size:13px")
+        if not hasattr(self, "gpu_snap"):   # the card is rebuilt on skin change: keep the running reader and its last answer
+            self.gpu_snap = []; self.gpu_who_worker = None
+        elif getattr(self, "_who_html", ""):
+            self.gpu_who.setText(self._who_html)
+        v.addWidget(self.gpu_who)
         return card
 
     def build_buttons(self):
@@ -724,6 +748,22 @@ class Hub(QMainWindow):
         if not self.isVisible() or (self.live and self.live.isRunning()):
             return
         self.live = LiveWorker(); self.live.done.connect(self.on_live); self.live.start()
+        self.who_refresh()
+
+    def who_refresh(self):
+        if self.gpu_who_worker and self.gpu_who_worker.isRunning():
+            return
+        self.gpu_who_worker = GpuWhoWorker(); self.gpu_who_worker.done.connect(self.on_who); self.gpu_who_worker.start()
+
+    def on_who(self, d):
+        if not d:
+            return
+        self.gpu_snap = d["snap"]
+        html = gpuusers.explain_html(d["snap"], d["gpus"], C.DIM)
+        self._who_html = (("<b>Using the video memory right now</b><br>" + html) if html else
+                          f"<span style='color:{C.DIM}'>No video memory numbers found for the cards.</span>")
+        self.gpu_who.setText(self._who_html)
+        self.refresh_plan()
 
     def on_live(self, d):
         if not d or not self.hw:
@@ -874,6 +914,10 @@ class Hub(QMainWindow):
         if not hasattr(self, "budget") or not self.hw:
             return
         p, cfg = self.current_plan()
+        for r in (p or {}).get("rows", []):
+            sn = next((s for s in self.gpu_snap if s["card"] == r["n"] - 1), None)
+            names = sorted({q["name"] for q in sn["programs"]}) if sn else []
+            r["other_label"] = ", ".join(names) if names else "other programs"
         self.budget.set_plan(p)
         if not p or not p["rows"]:
             self.plan_sum.setText("No graphics card with memory numbers was found."); return
@@ -1251,7 +1295,7 @@ class Hub(QMainWindow):
             log.info("exit"); QApplication.instance().quit()
 
 
-INSTANCE_KEY = "VectorNine.EngineHub.1.single"
+INSTANCE_KEY = os.environ.get("ENGINE_HUB_INSTANCE", "VectorNine.EngineHub.1.single")  # tests set their own so they never hit a real copy
 
 
 def main():

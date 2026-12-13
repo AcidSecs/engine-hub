@@ -223,7 +223,7 @@ class Budget(QWidget):
             p.setPen(QColor(C.TEXT)); p.drawText(0, y + 12, f"GPU {r['n']}  {r['name']}")
             p.setPen(QColor(C.DIM))
             free = r["free"]
-            p.drawText(0, y + 28, f"{r['total']:.1f} GB total   ·   other programs {r['other']:.1f}   ·   model {r['model']:.1f}   ·   "
+            p.drawText(0, y + 28, f"{r['total']:.1f} GB total   ·   {r.get('other_label', 'other programs')} {r['other']:.1f}   ·   model {r['model']:.1f}   ·   "
                                   f"context {r['ctx']:.1f}   ·   overhead {r['runtime']:.1f}   ·   {free:.1f} free")
             bx, bw, bh = 0, w - 2, 14; by = y + 34
             p.setPen(Qt.NoPen); p.setBrush(QColor("#2f3b57")); p.drawRoundedRect(QRectF(bx, by, bw, bh), 5, 5)

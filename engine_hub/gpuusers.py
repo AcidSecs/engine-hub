@@ -101,6 +101,22 @@ def _http_json(url, timeout=3):
         return None
 
 
+def real_path(p, hint="", exists=None):
+    """The Claude desktop app keeps Strata's files inside its own package folder. Programs started from the Claude
+    app see them as C:\\Users\\<me>\\AppData\\Local\\Strata\\..., but a normal program (like Engine Hub) only sees the
+    real place: ...\\AppData\\Local\\Packages\\<package>\\LocalCache\\Local\\Strata\\.... Try both."""
+    exists = exists or os.path.exists
+    if not p or exists(p):
+        return p
+    m = re.search(r"(?i)^(.*?\\AppData\\)(Local|Roaming)(\\.*)$", p)
+    pk = re.search(r"(?i)\\AppData\\Local\\Packages\\([^\\]+)\\LocalCache", hint or "")
+    if m and pk:
+        q = f"{m.group(1)}Local\\Packages\\{pk.group(1)}\\LocalCache\\{m.group(2)}{m.group(3)}"
+        if exists(q):
+            return q
+    return p
+
+
 def strata_info(pr):
     """What a Strata engine reports about itself: per card weights / experts / caches (its own log), and its activity
     (its local web address). Returns {} for any other program. Reads only; nothing is changed."""
@@ -134,7 +150,7 @@ def strata_info(pr):
             info["kv"] = eng.get("kv"); info["context"] = eng.get("context")
     # per-card split from the engine's own log (the last start only)
     order = cfg.get("gpu") or []
-    logp = cfg.get("log") or ""
+    logp = real_path(cfg.get("log") or "", (cfgp.group(1).strip(chr(34)) if cfgp else ""))
     split = {}
     try:
         if logp and os.path.isfile(logp):

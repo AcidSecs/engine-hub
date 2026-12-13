@@ -168,7 +168,7 @@ class Hub(QMainWindow):
         page = QScrollArea(); page.setObjectName("page"); page.setWidgetResizable(True); page.setFrameShape(QFrame.NoFrame)
         page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); page.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         page.setWidget(root); self.setCentralWidget(page)       # small windows scroll instead of squeezing the contents
-        v = QVBoxLayout(root); v.setContentsMargins(22, 10, 22, 8); v.setSpacing(10)
+        v = QVBoxLayout(root); v.setContentsMargins(22, 10, 22, 22); v.setSpacing(10)
         v.addLayout(self.build_header(z))
         v.addLayout(self.build_buttons())
         body = QHBoxLayout(); body.setSpacing(14); v.addLayout(body, 1)
@@ -466,7 +466,7 @@ class Hub(QMainWindow):
         return val
 
     def build_status_bar(self):
-        bar = QFrame(); bar.setObjectName("bar"); h = QHBoxLayout(bar); h.setContentsMargins(4, 6, 4, 2); h.setSpacing(14)
+        bar = QFrame(); bar.setObjectName("bar"); h = QHBoxLayout(bar); h.setContentsMargins(4, 6, 4, 8); h.setSpacing(14); bar.setMinimumHeight(34)
         d = QLabel("●"); d.setStyleSheet(f"color:{C.GREEN};font-size:14px")
         ready = QLabel("Ready"); ready.setStyleSheet(f"color:{C.GREEN};font-weight:600")
         self.opt_lab = QLabel(""); self.opt_lab.setStyleSheet(f"color:{C.DIM}")

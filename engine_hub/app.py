@@ -18,11 +18,13 @@ from catalog_a import ENGINES_A
 from catalog_b import ENGINES_B
 from catalog_c import ENGINES_C
 from catalog_d import ENGINES_D
-import sysinfo
+import sysinfo, profiler, optimizer, executor
+from optimizer import QUESTIONS, choose_engine
 
 APP = "EngineHub"
 ENGINES = ENGINES_A + ENGINES_B + ENGINES_C + ENGINES_D
 BY_ID = {e["id"]: e for e in ENGINES}
+optimizer.init(ENGINES)
 ENGINE_ROOT = os.environ.get("ENGINE_HUB_ROOT") or (
     r"B:\B Drive\AI_Engines" if os.path.isdir(r"B:\B Drive")
     else os.path.join(os.path.expanduser("~"), "AI_Engines"))
@@ -31,13 +33,14 @@ LOGS = os.path.join(DATA, "logs")
 SETTINGS = os.path.join(DATA, "settings.json")
 ACTIVE_FILE = os.path.join(DATA, "active_engine.json")
 os.makedirs(LOGS, exist_ok=True)
+executor.init(DATA)
 
 ACCENT = "#3fd0ff"; BG = "#0a1124"; CARD = "#0f1a33"; TEXT = "#e8f1ff"; DIM = "#93a8c9"
 GREEN = "#38e07b"; PURPLE = "#8a5cff"; LINE = "#1f3358"
 
 DEFAULTS = {"read_aloud_buttons": True, "tooltips": True, "logs": True, "start_at_signin": False,
             "active": "strata", "auto_mode": False, "last_answers": {}, "config": {},
-            "recommended": "strata", "last_optimized": ""}
+            "recommended": "strata", "last_optimized": "", "adv_open": False, "active_auto": False}
 
 
 # ------------------------------------------------------------------ settings and logs
@@ -251,87 +254,6 @@ class ReadAloudBar(QWidget):
             setb(self.b, "stop", "Stop", False, "Nothing is being read.")
 
 
-# ------------------------------------------------------------------ auto mode
-QUESTIONS = [
-    ("format", "What format is the model in?",
-     [("gguf", "GGUF file (one file, llama.cpp style)"), ("hf", "Hugging Face folder (safetensors)"),
-      ("exl", "EXL2 or EXL3 (ExLlama)"), ("onnx", "ONNX"), ("bit", "1-bit BitNet model"),
-      ("moe_pack", "A Strata pack or other huge mixture of experts model")]),
-    ("fit", "How does the model fit in video memory?",
-     [("fits", "Fits fully on the graphics card"), ("part", "A bit too big, some must go to system memory"),
-      ("huge", "Far too big for the card"), ("none", "No usable graphics card")]),
-    ("job", "What is the job?",
-     [("chat", "Chat for one person"), ("many", "Serve many users or many agent calls"),
-      ("long", "Very long context (huge documents or code)"), ("agent", "Coding agent or tool use"),
-      ("quick", "Tiny quick decisions, start fast"), ("story", "Stories or role play"),
-      ("web", "Run inside a web page"), ("train", "Fine-tune or experiment")]),
-    ("gpu", "Which graphics hardware?",
-     [("nvidia", "NVIDIA"), ("other", "AMD, Intel or unknown"), ("cpu", "Processor only")]),
-]
-
-
-def choose_engine(a):
-    """Returns list of (score, engine_id, reasons), best first. Only selectable engines."""
-    sc = {}
-
-    def add(i, pts, why):
-        sc.setdefault(i, [0, []]); sc[i][0] += pts; sc[i][1].append(why)
-    f, fit, job, gpu = a["format"], a["fit"], a["job"], a["gpu"]
-    if f == "gguf":
-        for i in ("llama_cpp", "ollama", "koboldcpp", "kinetic", "ik_llama_cpp", "mistral_rs", "llamafile", "llama_cpp_python"):
-            add(i, 3, "reads GGUF files")
-    if f == "hf":
-        for i in ("vllm", "mistral_rs", "lmdeploy", "litgpt", "candle"):
-            add(i, 3, "reads Hugging Face model folders")
-    if f == "exl":
-        for i in ("exllamav3", "exllamav2", "tabbyapi"):
-            add(i, 6, "is the engine made for EXL files")
-    if f == "onnx":
-        for i in ("onnxruntime_genai", "openvino_genai", "transformers_js"):
-            add(i, 6, "runs ONNX models")
-    if f == "bit":
-        add("bitnet_cpp", 10, "is made for 1-bit models")
-    if f == "moe_pack":
-        for i in ("strata", "polystrata", "speedy"):
-            add(i, 8, "is built for huge mixture of experts models")
-    if fit == "fits" and gpu == "nvidia":
-        for i in ("exllamav3", "exllamav2", "vllm", "llama_cpp"):
-            add(i, 2, "the whole model fits on an NVIDIA card, so a card-only engine is fast")
-    if fit == "part":
-        for i in ("llama_cpp", "ik_llama_cpp", "koboldcpp", "ollama"):
-            add(i, 4, "can split layers between graphics card and system memory")
-    if fit == "huge":
-        for i in ("strata", "polystrata", "speedy", "ik_llama_cpp"):
-            add(i, 5, "can run models much larger than video memory")
-        add("airllm", 1, "can run any size, but slowly, one layer at a time")
-    if fit == "none" or gpu == "cpu":
-        for i in ("llama_cpp", "rai", "bitnet_cpp", "openvino_genai", "llamafile"):
-            add(i, 4, "works well on the processor alone")
-    if gpu == "other":
-        for i in ("llama_cpp", "onnxruntime_genai", "koboldcpp", "openvino_genai"):
-            add(i, 3, "does not need an NVIDIA card (Vulkan, DirectML or similar)")
-    if gpu != "nvidia":
-        for i in ("exllamav2", "exllamav3", "tabbyapi", "vllm", "lmdeploy"):
-            add(i, -6, "needs an NVIDIA card")
-    jobmap = {
-        "chat": [("ollama", 3, "easiest everyday chat"), ("llama_cpp", 3, "dependable for one user")],
-        "many": [("vllm", 8, "serves many requests in parallel"), ("lmdeploy", 4, "fast batched serving")],
-        "long": [("speedy", 6, "tuned for very long context"), ("kinetic", 4, "very fast after long prompts"),
-                 ("strata", 3, "handles big context packs")],
-        "agent": [("strata", 4, "fits long coding sessions"), ("llama_swap", 3, "switches models automatically"),
-                  ("llama_cpp", 2, "OpenAI style server for tools")],
-        "quick": [("reflex", 8, "fastest start for one-shot decisions"), ("rai", 2, "tiny and starts at once")],
-        "story": [("koboldcpp", 8, "built for stories and role play"), ("exllamav3", 2, "fast sampling")],
-        "web": [("webllm", 8, "runs fully in the browser"), ("transformers_js", 6, "runs in JavaScript")],
-        "train": [("litgpt", 8, "readable base for fine-tuning"), ("candle", 2, "Rust base to modify")],
-    }
-    for i, pts, why in jobmap[job]:
-        add(i, pts, why)
-    out = [(v[0], k, v[1]) for k, v in sc.items() if k in BY_ID and BY_ID[k]["runs"] != "info"]
-    out.sort(key=lambda t: -t[0])
-    return out
-
-
 # ------------------------------------------------------------------ helpers about the PC
 def engine_state(e):
     if e["runs"] == "info":
@@ -347,15 +269,6 @@ def engine_state(e):
     if os.path.isdir(folder) and os.listdir(folder):
         return "downloaded"
     return "not downloaded yet"
-
-
-def write_active(eid, auto=False):
-    try:
-        with open(ACTIVE_FILE, "w", encoding="utf-8") as f:
-            json.dump({"active": eid, "auto": auto, "name": BY_ID[eid]["name"],
-                       "time": datetime.datetime.now().isoformat(timespec="seconds")}, f, indent=2)
-    except Exception:
-        log.exception("write active failed")
 
 
 def set_startup(on):
@@ -393,7 +306,7 @@ QPushButton#small {{ padding:5px 10px; border-color:#2a3f6b; }}
 QPushButton#primary {{ background:#1a2f66; border-color:{PURPLE}; }}
 QListWidget {{ background:transparent; border:none; outline:0; }}
 QListWidget::item {{ border:1px solid transparent; border-radius:8px; margin:2px 3px; }}
-QListWidget::item:selected {{ background:#10315a; border:1px solid {ACCENT}; }}
+QListWidget::item:selected {{ background:#15508f; border:2px solid {ACCENT}; }}
 QListWidget::item:hover:!selected {{ background:#0f2243; }}
 QTextBrowser {{ background:#0d172d; border:1px solid #1a2a4a; border-radius:10px; padding:10px; }}
 QCheckBox {{ padding:4px; }}
@@ -424,21 +337,6 @@ def section_html(e):
     return (f"<h2>{e['name']}</h2><p><i>{e['short']}</i></p><p style='color:{DIM}'>Status: {engine_state(e)}</p>"
             + blk("How it works", e["how"]) + blk("Why use it", e["why"])
             + blk("Best for", e["best"]) + blk("When to use it", e["when"]) + link)
-
-
-def write_active(eid, auto=False, cfg=None, hw=None):
-    """Records the active engine plus its resolved settings, so a launcher can read one small file."""
-    try:
-        d = {"active": eid, "auto": auto, "name": BY_ID[eid]["name"],
-             "time": datetime.datetime.now().isoformat(timespec="seconds"), "settings": cfg or {}}
-        if hw:
-            d["hardware"] = {"gpus": [f"{g['name']} {g['total_gb']} GB" for g in hw.get("gpus", [])],
-                             "vram_total_gb": hw.get("vram_total"), "cpu": hw.get("cpu"),
-                             "ram_gb": hw.get("ram_gb"), "ram_speed_mts": hw.get("ram_speed"), "os": hw.get("os")}
-        with open(ACTIVE_FILE, "w", encoding="utf-8") as f:
-            json.dump(d, f, indent=2)
-    except Exception:
-        log.exception("write active failed")
 
 
 # ------------------------------------------------------------------ small drawing helpers
@@ -631,10 +529,10 @@ class Hub(QMainWindow):
     def build_header(self):
         h = QHBoxLayout(); h.setSpacing(18)
         pic = QLabel(); pm = QPixmap(asset("icon.png")) if os.path.isfile(asset("icon.png")) else glossy_icon(128)
-        pic.setPixmap(pm.scaled(132, 132, Qt.KeepAspectRatio, Qt.SmoothTransformation)); pic.setFixedSize(138, 138)
+        pic.setPixmap(pm.scaled(104, 104, Qt.KeepAspectRatio, Qt.SmoothTransformation)); pic.setFixedSize(110, 110)
         h.addWidget(pic)
         col = QVBoxLayout(); col.setSpacing(2); col.addStretch()
-        col.addWidget(TitleLabel(54), 0, Qt.AlignLeft)
+        col.addWidget(TitleLabel(46), 0, Qt.AlignLeft)
         sub = QLabel("Universal Local AI Engine Manager"); sub.setStyleSheet("font-size:19px;color:#dbe8ff"); sub.setWordWrap(True); sub.setMaximumWidth(420)
         tag = QLabel("The right engine. The best configuration. Automatically."); tag.setStyleSheet(f"font-size:14px;color:{DIM}"); tag.setWordWrap(True); tag.setMaximumWidth(420)
         col.addWidget(sub); col.addWidget(tag); col.addStretch()
@@ -659,7 +557,9 @@ class Hub(QMainWindow):
         self.auto_state = QLabel("AUTO MODE: OFF"); self.auto_state.setStyleSheet(f"color:{GREEN};font-size:16px;font-weight:700")
         self.opt_btn = QPushButton("✦  Optimize for My System"); self.opt_btn.setObjectName("primary")
         self.opt_btn.clicked.connect(self.optimize)
-        top.addWidget(self.dot); top.addWidget(self.auto_state); top.addStretch(); top.addWidget(self.opt_btn)
+        self.auto_pick = QLabel(""); self.auto_pick.setStyleSheet(f"color:#d9c8ff;background:#2a1f55;border-radius:10px;padding:3px 12px")
+        self.auto_pick.setVisible(False)
+        top.addWidget(self.dot); top.addWidget(self.auto_state); top.addWidget(self.auto_pick); top.addStretch(); top.addWidget(self.opt_btn)
         v.addLayout(top)
         row = QHBoxLayout(); row.setSpacing(0)
         w1, self.gpu_val = self.stat_block("gpu", "GPUs")
@@ -759,11 +659,15 @@ class Hub(QMainWindow):
         grid.addWidget(self.cell("box", "Model", mw), 1, 0, 1, 2)
         grid.addWidget(self.cell("vram", "Quantization", self.quant_cb), 2, 0)
         grid.addWidget(self.cell("gauge", "Context Window", self.ctx_cb), 2, 1)
-        grid.addWidget(self.cell("gpu", "GPU Layers", self.layers_cb), 3, 0)
-        grid.addWidget(self.cell("layers", "Batch Size", self.batch_cb), 3, 1)
-        grid.addWidget(self.cell("cpu", "MTP", self.mtp_cb), 4, 0)
-        grid.addWidget(self.cell("ram", "Threads / Workers", self.threads_cb), 4, 1)
-        trow = QHBoxLayout(); trow.setSpacing(12); cv.addLayout(trow)
+        self.adv_btn = QPushButton(); self.adv_btn.setObjectName("small"); self.adv_btn.setCheckable(True)
+        cv.addWidget(self.adv_btn, 0, Qt.AlignLeft)
+        self.adv_box = QWidget(); av = QVBoxLayout(self.adv_box); av.setContentsMargins(0, 0, 0, 0); av.setSpacing(10)
+        g2 = QGridLayout(); g2.setHorizontalSpacing(10); g2.setVerticalSpacing(8); av.addLayout(g2)
+        g2.addWidget(self.cell("gpu", "GPU Layers", self.layers_cb), 0, 0)
+        g2.addWidget(self.cell("layers", "Batch Size", self.batch_cb), 0, 1)
+        g2.addWidget(self.cell("cpu", "MTP", self.mtp_cb), 1, 0)
+        g2.addWidget(self.cell("ram", "Threads / Workers", self.threads_cb), 1, 1)
+        trow = QHBoxLayout(); trow.setSpacing(12); av.addLayout(trow)
         tf, self.tp_sw, self.tp_lab = self.toggle_card("Tensor Parallelism", "gpu")
         pf, self.pp_sw, self.pp_lab = self.toggle_card("Pipeline Parallelism", "layers")
         self.tp_sw.toggled.connect(lambda on: self.on_parallel("tp", on))
@@ -771,7 +675,10 @@ class Hub(QMainWindow):
         trow.addWidget(tf); trow.addWidget(pf)
         note = QLabel("Your choices are recorded for the engine launcher. The Windows GPU-linking tool is planned, "
                       "so these switches do not link the cards yet.")
-        note.setWordWrap(True); note.setStyleSheet(f"color:{DIM};font-size:12px"); cv.addWidget(note)
+        note.setWordWrap(True); note.setStyleSheet(f"color:{DIM};font-size:12px"); av.addWidget(note)
+        cv.addWidget(self.adv_box)
+        self.adv_btn.setChecked(bool(S.get("adv_open", False))); self.on_adv(self.adv_btn.isChecked())
+        self.adv_btn.toggled.connect(self.on_adv)
         cv.addStretch()
         self.tabs.addTab(self.cfg_tab, "Configuration")
 
@@ -791,8 +698,7 @@ class Hub(QMainWindow):
         sh.addWidget(vw, 3)
         self.s_ram = self.strip_cell(sh, "ram", "System RAM")
         self.s_disk = self.strip_cell(sh, "disk", "Engine storage")
-        self.s_speed = self.strip_cell(sh, "gauge", "Estimated speed")
-        self.s_speed.setText("Measured after first run")
+        self.s_speed = self.strip_cell(sh, "gauge", "Measured speed")
         v.addWidget(strip)
         return card
 
@@ -827,6 +733,8 @@ class Hub(QMainWindow):
         radio.setStyleSheet(f"color:{ACCENT if active else DIM};font-size:18px")
         name = QLabel(e["name"]); name.setStyleSheet(f"color:{DIM if info else TEXT};font-size:15px")
         lay.addWidget(radio); lay.addWidget(name)
+        if active and S.get("active_auto"):
+            ap = QLabel("AUTO"); ap.setStyleSheet("color:#d9c8ff;background:#2a1f55;border-radius:8px;padding:1px 8px;font-size:11px;font-weight:700"); lay.addWidget(ap)
         if e["id"] == S.get("recommended", "strata") and not info:
             rec = QLabel("Recommended ✓"); rec.setStyleSheet(f"color:{GREEN};font-size:13px"); lay.addWidget(rec)
         lay.addStretch()
@@ -862,9 +770,16 @@ class Hub(QMainWindow):
         self.view.setHtml(section_html(e)); self.ra.load(section_text(e))
         self.use_btn.setEnabled(e["runs"] != "info"); self.open_btn.setEnabled(bool(e.get("link")))
         self.cfg_tab.setEnabled(e["runs"] != "info")
-        self.load_cfg(e["id"])
+        self.load_cfg(e["id"]); self.update_speed()
 
     # ---- configuration
+    def update_speed(self):
+        m = executor.last_measured(self.cur_id) if self.cur_id else None
+        if m:
+            self.s_speed.setText(f"{m['tokens_per_second']:.1f} tok/s ({m['time'][:10]})")
+        else:
+            self.s_speed.setText("Measured after first run")
+
     def cfg_of(self, eid):
         return S.setdefault("config", {}).setdefault(eid, {})
 
@@ -881,6 +796,12 @@ class Hub(QMainWindow):
         self.set_combo(self.batch_cb, cfg.get("batch", "auto")); self.set_combo(self.threads_cb, cfg.get("threads", "auto"))
         self._loading = False
         self.refresh_auto()
+
+    def on_adv(self, on):
+        self.adv_box.setVisible(bool(on))
+        self.adv_btn.setText(("\u25be  Hide advanced settings" if on else "\u25b8  Advanced settings (GPU layers, batch, MTP, threads, parallelism)"))
+        if S.get("adv_open") != bool(on):
+            S["adv_open"] = bool(on); save_settings(S)
 
     def on_cfg_changed(self, *_):
         if self._loading or not self.cur_id:
@@ -903,23 +824,9 @@ class Hub(QMainWindow):
             self.model_edit.setText(os.path.normpath(d)); self.on_cfg_changed()
 
     def auto_for(self, model_path):
-        """Automatic values from the detected hardware and the chosen model (rule-of-thumb estimates)."""
-        info = self.hw or {}
-        path = (model_path or "").strip()
-        name = os.path.basename(path.rstrip("\\/")) if path else ""
-        gb = sysinfo.model_size_gb(path) if path and os.path.exists(path) else 0.0
-        vt = info.get("vram_total") or 0
-        if not info.get("gpus"):
-            layers = "cpu"
-        elif gb and gb > vt * 0.9:
-            layers = "part"
-        else:
-            layers = "all"
-        return {"ctx": sysinfo.auto_context_k(info, gb), "batch": sysinfo.auto_batch(info),
-                "threads": sysinfo.auto_threads(info), "quant": sysinfo.guess_quant(name),
-                "mtp": sysinfo.auto_mtp(name), "layers": layers, "model_gb": gb}
+        return optimizer.auto_values(profiler.profile(model_path, self.hw), self.hw)
 
-    LAYER_TEXT = {"all": "All on GPU", "part": "Partly on GPU", "cpu": "CPU only"}
+    LAYER_TEXT = optimizer.LAYER_TEXT
 
     def refresh_auto(self):
         a = self.auto_for(self.model_edit.text())
@@ -932,9 +839,7 @@ class Hub(QMainWindow):
         self.update_parallel()
 
     def parallel_suggestion(self):
-        g = self.hw.get("gpus") or []
-        n = len(g); same = n >= 2 and len({round(x["total_gb"]) for x in g}) == 1
-        return n, same, (n >= 2 and same), (n >= 2 and not same)
+        return optimizer.parallel_suggestion(self.hw)
 
     def update_parallel(self):
         if not self.hw:
@@ -959,24 +864,8 @@ class Hub(QMainWindow):
         self.cfg_of(self.cur_id)[key] = bool(on); save_settings(S); self.update_parallel()
 
     def resolved_cfg(self, eid):
-        """The final numbers for an engine after Auto is worked out."""
         cfg = S.get("config", {}).get(eid, {})
-        a = self.auto_for(cfg.get("model", ""))
-        n, same, s_tp, s_pp = self.parallel_suggestion()
-
-        def pick(key, auto):
-            v = cfg.get(key, "auto")
-            return auto if v == "auto" else v
-        mtp = cfg.get("mtp", "auto")
-        return {"model": cfg.get("model", ""),
-                "quantization": pick("quant", a["quant"] or "from file"),
-                "mtp": a["mtp"] if mtp == "auto" else (mtp == "on"),
-                "context_k_tokens": pick("ctx", a["ctx"]),
-                "gpu_layers": pick("layers", a["layers"]),
-                "batch_size": pick("batch", a["batch"]),
-                "threads": pick("threads", a["threads"]),
-                "tensor_parallel": cfg["tp"] if "tp" in cfg and cfg["tp"] is not None else s_tp,
-                "pipeline_parallel": cfg["pp"] if "pp" in cfg and cfg["pp"] is not None else s_pp}
+        return optimizer.resolve(cfg, profiler.profile(cfg.get("model", ""), self.hw), self.hw)
 
     # ---- hardware
     def detect_hardware(self):
@@ -1032,10 +921,15 @@ class Hub(QMainWindow):
         e = BY_ID[eid] if isinstance(eid, str) else self.current()
         if not e or e["runs"] == "info":
             return
-        S["active"] = e["id"]; save_settings(S)
-        write_active(e["id"], auto, self.resolved_cfg(e["id"]), self.hw)
+        S["active"] = e["id"]; S["active_auto"] = bool(auto); save_settings(S)
+        try:
+            executor.apply(e["id"], e["name"], auto, self.resolved_cfg(e["id"]), self.hw,
+                           score=getattr(self, "_scores", {}).get(e["id"]), why=getattr(self, "_why", "") if auto else "")
+        except Exception:
+            log.exception("apply failed")
         log.info("active engine set to %s (auto=%s)", e["id"], auto)
         self.fill_list(); self.status.setText(f"Active engine: {e['name']}  ({engine_state(e)})")
+        self.set_auto_label()
         if self.tray_cb:
             self.tray_cb()
 
@@ -1049,6 +943,9 @@ class Hub(QMainWindow):
         on = S.get("auto_mode", False)
         self.auto_state.setText("AUTO MODE: ON" if on else "AUTO MODE: OFF")
         self.auto_state.setStyleSheet(f"color:{GREEN if on else DIM};font-size:16px;font-weight:700")
+        pick = BY_ID.get(S.get("active"), {}).get("name", "") if (on and S.get("active_auto")) else ""
+        self.auto_pick.setText(f"Auto picked: {pick}"); self.auto_pick.setVisible(bool(pick))
+        self.auto_pick.setToolTip(getattr(self, "_why", "") if S.get("tooltips", True) else "")
         self.dot.setStyleSheet(f"color:{GREEN if on else DIM};font-size:16px")
 
     def set_opt_label(self):
@@ -1061,28 +958,8 @@ class Hub(QMainWindow):
             self.pick_best()
 
     def derive_answers(self):
-        """Answers to the four questions, read from the PC where possible, otherwise the last answers."""
-        a = {"format": "gguf", "fit": "part", "job": "chat", "gpu": "nvidia"}
-        a.update(S.get("last_answers") or {})
-        h = self.hw or {}
-        if h:
-            a["gpu"] = "nvidia" if h.get("gpus") else ("other" if h.get("other_gpus") else "cpu")
-            if not h.get("gpus"):
-                a["fit"] = "none"
         cfg = S.get("config", {}).get(self.cur_id or "", {})
-        path = (cfg.get("model") or "").strip()
-        if path and os.path.exists(path):
-            low = path.lower()
-            if os.path.isfile(path):
-                a["format"] = "onnx" if low.endswith(".onnx") else "gguf"
-            elif any(f.lower().endswith(".gguf") for f in os.listdir(path)):
-                a["format"] = "gguf"
-            else:
-                a["format"] = "hf"
-            gb = sysinfo.model_size_gb(path); vt = (h.get("vram_total") or 0)
-            if h.get("gpus") and gb:
-                a["fit"] = "fits" if gb <= vt * 0.9 else ("part" if gb <= vt * 2.5 else "huge")
-        return a
+        return optimizer.derive_answers(S.get("last_answers"), profiler.profile(cfg.get("model", ""), self.hw), self.hw)
 
     def pick_best(self):
         self.apply_answers(self.derive_answers())
@@ -1099,25 +976,29 @@ class Hub(QMainWindow):
         if not res:
             QMessageBox.information(self, "Auto mode", "No engine fits those answers."); return
         best = res[0][1]
+        cfg = S.get("config", {}).get(self.cur_id or "", {})
+        ex = optimizer.explain(best, res, a, profiler.profile(cfg.get("model", ""), self.hw), self.hw)
+        self._scores = {i: sc for sc, i, _ in res}; self._why = ex["summary"]
         S["recommended"] = best; S["last_optimized"] = datetime.datetime.now().strftime("%b %d, %I:%M %p")
         self.use_selected(best, auto=True); self.set_opt_label()
         for i, e in enumerate(ENGINES):
             if e["id"] == best:
                 self.listw.setCurrentRow(i); break
         log.info("auto answers %s -> %s", a, best)
-        txt = ["<h2>Auto mode answers</h2>"]
+        txt = [f"<h2>Why {BY_ID[best]['name']}?</h2><p style='font-size:16px'><b>{ex['summary']}</b></p>",
+               "<h3>Your answers</h3>"]
         for key, q, opts in QUESTIONS:
             txt.append(f"<p><b>{q}</b><br>{dict(opts)[a[key]]}</p>")
-        txt.append(f"<h2>Choice: {BY_ID[best]['name']}</h2><p>Because it:</p><ul>")
-        for r in dict.fromkeys(res[0][2]):
-            txt.append(f"<li>{r}</li>")
-        txt.append("</ul><p><b>Runners up</b></p><ul>")
-        for _, i, why in res[1:4]:
-            txt.append(f"<li>{BY_ID[i]['name']}: {'; '.join(dict.fromkeys(why))}</li>")
+        txt.append("<h3>Reasons</h3><ul>")
+        for r in ex["reasons"]:
+            txt.append(f"<li>It {r}</li>")
+        txt.append("</ul><h3>Runners up</h3><ul>")
+        for nm, why in ex["runners"]:
+            txt.append(f"<li>{nm}: {why}</li>")
         txt.append("</ul>")
         html = "".join(txt)
         self.view.setHtml(html); self.ra.load(re.sub(r"<[^>]+>", ". ", html))
-        self.tabs.setCurrentIndex(1)
+        self.tabs.setCurrentIndex(1); self.set_auto_label()
 
     def optimize(self):
         if self.cur_id:

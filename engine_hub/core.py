@@ -296,6 +296,9 @@ def engine_state(e):
         return "read only"
     if e.get("get", "") == "installed":
         return "installed"
+    marker = os.path.join(ENGINE_ROOT, "installed", e["id"] + ".ok")
+    if os.path.exists(marker):
+        return "set up in WSL" if e["runs"] == "wsl" else "installed"
     if e["runs"] == "wsl":
         folder = os.path.join(ENGINE_ROOT, e["id"])
         if os.path.isdir(folder) and os.listdir(folder):

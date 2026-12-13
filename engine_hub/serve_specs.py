@@ -4,7 +4,7 @@ Each engine has one small function that checks what it needs and returns a dict:
   args, cwd, env (extra variables), ready (health pages to poll), alias (model name for the speed test).
 A function raises RuntimeError with a plain sentence when something is missing, and the window shows that sentence.
 Nothing here deletes anything. Folders and files the Hub unpacks or copies are kept."""
-import os, sys, shutil, glob, zipfile, importlib.util
+import os, sys, shutil, glob, zipfile, importlib.util, subprocess
 
 OPENAI_READY = ["/health", "/v1/models"]
 
@@ -32,6 +32,46 @@ def has_module(name):
         return importlib.util.find_spec(name) is not None
     except Exception:
         return False
+
+
+def venv_py(eid):
+    """Python of the engine's own folder (B:\\B Drive\\AI_Engines\\venvs\\<id>), or None when that folder does not exist."""
+    p = os.path.join(engine_root(), "venvs", eid, "Scripts", "python.exe")
+    return p if os.path.isfile(p) else None
+
+
+def py_for(eid):
+    return venv_py(eid) or py()
+
+
+def has_module_for(eid, module):
+    """True when the module can be imported by the engine's own Python (or the Hub's Python when it has no folder of its own)."""
+    exe = venv_py(eid)
+    if not exe:
+        return has_module(module)
+    try:
+        r = subprocess.run([exe, "-c", "import importlib.util,sys;sys.exit(0 if importlib.util.find_spec(%r) else 1)" % module],
+                           capture_output=True, timeout=60, creationflags=0x08000000)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def best_gpu():
+    """Index of the NVIDIA card with the most free memory (same order as nvidia-smi), or None."""
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=index,memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                           timeout=20, creationflags=0x08000000)
+        rows = [l.split(",") for l in r.stdout.strip().splitlines() if "," in l]
+        return int(max(rows, key=lambda x: int(x[1]))[0]) if rows else None
+    except Exception:
+        return None
+
+
+def wsl_path(p):
+    """B:\\B Drive\\x  ->  /mnt/b/B Drive/x  (the same file as WSL sees it)."""
+    p = os.path.abspath(p)
+    return "/mnt/%s/%s" % (p[0].lower(), p[3:].replace("\\", "/"))
 
 
 def ctx_tokens(cfg):
@@ -113,10 +153,13 @@ def find_ik_server():
 
 
 def find_mistralrs():
-    p = shutil.which("mistralrs-server")
+    own = os.path.join(engine_root(), "mistral_rs", "bin", "mistralrs.exe")
+    if os.path.isfile(own):
+        return own
+    p = shutil.which("mistralrs")
     if p:
         return p
-    c = os.path.join(os.path.expanduser("~"), ".cargo", "bin", "mistralrs-server.exe")
+    c = os.path.join(os.path.expanduser("~"), ".cargo", "bin", "mistralrs.exe")
     return c if os.path.isfile(c) else None
 
 
@@ -172,89 +215,260 @@ def _ik(cfg, hw, port):
             "cwd": os.path.dirname(exe), "ready": OPENAI_READY, "alias": os.path.basename(model)}
 
 
-def _pip_check(module, pipname):
-    if not has_module(module):
-        raise RuntimeError(f"{pipname} is not installed. Press Download for it in the Hub first.")
+def _bitnet(cfg, hw, port):
+    exe = _find("bitnet_cpp", ["llama-server.exe"])
+    if not exe:
+        raise RuntimeError("BitNet.cpp is not built yet. Press Install for it in the Hub first (it builds with the LLVM compiler).")
+    model = need_model(cfg, (".gguf",), "a BitNet .gguf file (type i2_s)")
+    return {"args": [exe, "-m", model, "--host", "127.0.0.1", "--port", str(port), "-c", str(ctx_tokens(cfg)), "-t", str(max(2, (os.cpu_count() or 8) // 2))],
+            "cwd": os.path.dirname(exe), "ready": OPENAI_READY, "alias": os.path.basename(model)}
+
+
+def _llama2c(cfg, hw, port):
+    exe = os.path.join(engine_root(), "llama2_c", "run.exe")
+    if not os.path.isfile(exe):
+        raise RuntimeError("llama2.c is not built yet. Press Install for it in the Hub first.")
+    if not has_module_for("llama2_c", "fastapi"):
+        raise RuntimeError("llama2.c needs its small Python folder. Press Install for it in the Hub first.")
+    model = need_model(cfg, (".bin",), "a llama2.c .bin model file")
+    return {"args": [py_for("llama2_c"), LIB_SERVER, "--engine", "llama2_c", "--model", model, "--port", str(port), "--ctx", str(ctx_tokens(cfg))],
+            "cwd": None, "env": {"ENGINE_HUB_ROOT": engine_root()}, "ready": ["/health"], "alias": os.path.basename(model)}
+
+
+def _pip_check(eid, module, pretty):
+    if not has_module_for(eid, module):
+        raise RuntimeError(f"{pretty} is not installed. Press Install for it in the Hub first.")
+
+
+def _gpu_env(cfg):
+    """Use the NVIDIA card with the most free memory, unless the setting says processor only."""
+    env = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
+    if layers(cfg) != 0:
+        g = best_gpu()
+        if g is not None:
+            env["CUDA_VISIBLE_DEVICES"] = str(g)
+    return env
 
 
 def _llama_cpp_python(cfg, hw, port):
-    _pip_check("llama_cpp", "llama-cpp-python")
+    _pip_check("llama_cpp_python", "llama_cpp", "llama-cpp-python")
     model = need_model(cfg, (".gguf",), "a .gguf file")
-    return {"args": [py(), "-m", "llama_cpp.server", "--model", model, "--host", "127.0.0.1", "--port", str(port),
+    return {"args": [py_for("llama_cpp_python"), "-m", "llama_cpp.server", "--model", model, "--host", "127.0.0.1", "--port", str(port),
                      "--n_ctx", str(ctx_tokens(cfg)), "--n_gpu_layers", str(-1 if layers(cfg) else 0)],
-            "cwd": None, "ready": ["/v1/models"], "alias": model}
+            "cwd": None, "env": _gpu_env(cfg), "ready": ["/v1/models"], "alias": model}
 
 
 def _lmdeploy(cfg, hw, port):
-    _pip_check("lmdeploy", "LMDeploy")
-    model = need_model(cfg, None, "a model folder")
-    return {"args": [py(), "-m", "lmdeploy", "serve", "api_server", model, "--server-name", "127.0.0.1", "--server-port", str(port)],
-            "cwd": None, "ready": ["/v1/models"], "alias": model}
+    _pip_check("lmdeploy", "lmdeploy", "LMDeploy")
+    model = need_model(cfg, None, "a Hugging Face model folder")
+    return {"args": [py_for("lmdeploy"), "-m", "lmdeploy", "serve", "api_server", model, "--backend", "turbomind", "--server-name", "127.0.0.1",
+                     "--server-port", str(port), "--model-name", os.path.basename(model.rstrip("\\/"))],
+            "cwd": None, "env": _gpu_env(cfg), "ready": ["/v1/models"], "alias": os.path.basename(model.rstrip("\\/"))}
 
 
 def _litgpt(cfg, hw, port):
-    _pip_check("litgpt", "LitGPT")
+    _pip_check("litgpt", "litgpt", "LitGPT")
     model = need_model(cfg, None, "a LitGPT checkpoint folder")
-    return {"args": [py(), "-m", "litgpt", "serve", model, "--port", str(port)], "cwd": None, "ready": ["/health", "/"], "alias": "", "openai": False}
+    extra = []
+    try:   # the LitGPT folder may hold a processor-only torch; then it must be told to use the CPU
+        r = subprocess.run([py_for("litgpt"), "-c", "import torch,sys;sys.exit(0 if torch.cuda.is_available() else 3)"],
+                           capture_output=True, timeout=90, creationflags=0x08000000)
+        if r.returncode == 3:
+            extra = ["--accelerator", "cpu"]
+    except Exception:
+        pass
+    return {"args": [py_for("litgpt"), "-m", "litgpt", "serve", model, "--port", str(port)] + extra, "cwd": None, "env": _gpu_env(cfg),
+            "ready": ["/health", "/"], "alias": "", "openai": False}
 
 
 def _modular_max(cfg, hw, port):
-    if not shutil.which("max") and not has_module("max"):
-        raise RuntimeError("Modular MAX is not installed. Press Download for it in the Hub first.")
-    model = need_model(cfg, None, "a model folder or name")
-    exe = shutil.which("max")
-    return {"args": ([exe] if exe else [py(), "-m", "max"]) + ["serve", "--model", model, "--port", str(port)],
-            "cwd": None, "ready": ["/v1/models", "/health"], "alias": model}
+    exe = os.path.join(engine_root(), "venvs", "modular_max", "Scripts", "max.exe")
+    if not os.path.isfile(exe):
+        raise RuntimeError("Modular MAX is not installed. Press Install for it in the Hub first.")
+    model = need_model(cfg, None, "a Hugging Face model folder or name")
+    return {"args": [exe, "serve", "--model-path", model, "--port", str(port)],
+            "cwd": None, "env": _gpu_env(cfg), "ready": ["/v1/models", "/health"], "alias": model}
+
+
+def _tabby_python(prefer=None):
+    for eid in ([prefer] if prefer else []) + ["exllamav3", "exllamav2", "tabbyapi"]:
+        p = venv_py(eid)
+        if p:
+            return p, eid
+    return None, None
+
+
+def _tabby(cfg, hw, port, prefer=None):
+    base = os.path.join(engine_root(), "tabbyapi")
+    if not os.path.isfile(os.path.join(base, "main.py")):
+        raise RuntimeError("TabbyAPI was not found. Press Install for TabbyAPI in the Hub first.")
+    exe, venv = _tabby_python(prefer)
+    if not exe or not (has_module_for(venv, "exllamav3") or has_module_for(venv, "exllamav2")):
+        raise RuntimeError("TabbyAPI needs ExLlamaV2 or ExLlamaV3, and neither is installed. Press Install for ExLlamaV3 in the Hub first.")
+    model = need_model(cfg, None, "an EXL2 or EXL3 model folder")
+    return {"args": [exe, "main.py", "--host", "127.0.0.1", "--port", str(port), "--model-dir", os.path.dirname(model.rstrip("\\/")),
+                     "--model-name", os.path.basename(model.rstrip("\\/")), "--disable-auth", "true"],
+            "cwd": base, "env": _gpu_env(cfg), "ready": ["/health", "/v1/models"], "alias": os.path.basename(model.rstrip("\\/"))}
 
 
 def _tabbyapi(cfg, hw, port):
-    base = os.path.join(engine_root(), "tabbyapi")
-    if not os.path.isfile(os.path.join(base, "main.py")):
-        raise RuntimeError("TabbyAPI was not found. Download it in the Hub first.")
-    if not (has_module("exllamav2") or has_module("exllamav3")):
-        raise RuntimeError("TabbyAPI needs ExLlamaV2 or ExLlamaV3, and neither is installed. Press Download for one of them in the Hub first.")
-    model = need_model(cfg, None, "an EXL2 or EXL3 model folder")
-    return {"args": [py(), "main.py", "--host", "127.0.0.1", "--port", str(port), "--model-dir", os.path.dirname(model),
-                     "--model-name", os.path.basename(model)], "cwd": base, "ready": ["/health", "/v1/models"], "alias": os.path.basename(model)}
+    return _tabby(cfg, hw, port)
+
+
+def _exllamav2(cfg, hw, port):
+    return _tabby(cfg, hw, port, "exllamav2")
+
+
+def _exllamav3(cfg, hw, port):
+    return _tabby(cfg, hw, port, "exllamav3")
+
+
+def _kinetic(cfg, hw, port):
+    exe = _find("kinetic", ["kinetic.exe"])
+    if not exe:
+        raise RuntimeError("Kinetic is not installed. Press Install for it in the Hub first.")
+    model = need_model(cfg, (".gguf", ".ktc"), "a .gguf file")
+    a = [exe, "serve", model, "--host", "127.0.0.1", "--port", str(port), "-c", str(ctx_tokens(cfg)), "--alias", os.path.basename(model)]
+    if layers(cfg) == 0:
+        a += ["--device", "cpu"]
+    else:
+        g = best_gpu()
+        if g is not None:
+            a += ["--gpus", str(g)]
+    return {"args": a, "cwd": os.path.dirname(exe), "env": {"CUDA_DEVICE_ORDER": "PCI_BUS_ID"}, "ready": ["/health", "/v1/models"],
+            "alias": os.path.basename(model)}
+
+
+def _rai(cfg, hw, port):
+    exe = _find("rai", ["rai.exe"])
+    if not exe:
+        raise RuntimeError("RAI is not installed. Press Install for it in the Hub first.")
+    model = need_model(cfg, (".raimodel",), "a .raimodel file (made with: rai convert <model folder> -o name.raimodel)")
+    return {"args": [exe, "serve", model, "--port", str(port), "--max-context", str(ctx_tokens(cfg))], "cwd": os.path.dirname(exe),
+            "ready": ["/api/info"], "alias": os.path.basename(model), "openai": False, "speed": "rai"}
 
 
 def _mistralrs(cfg, hw, port):
     exe = find_mistralrs()
     if not exe:
-        raise RuntimeError("mistral.rs is not installed. Press Download for it in the Hub first (it needs the Rust tools).")
+        raise RuntimeError("mistral.rs is not installed. Press Install for it in the Hub first (it needs the Rust tools).")
     model = need_model(cfg, (".gguf",), "a .gguf file")
-    return {"args": [exe, "--port", str(port), "gguf", "-m", os.path.dirname(model), "-f", os.path.basename(model)],
-            "cwd": None, "ready": ["/v1/models", "/health"], "alias": os.path.basename(model)}
+    return {"args": [exe, "serve", "--host", "127.0.0.1", "-p", str(port), "-m", os.path.dirname(model), "--format", "gguf", "-f", os.path.basename(model)],
+            "cwd": None, "env": _gpu_env(cfg), "ready": ["/v1/models", "/health"], "alias": "default"}
+
+
+# ---------------------------------------------------------------- library engines served by the Hub's own small server
+LIB_SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "servers", "lib_server.py")
+
+
+def _lib(eid, module, pretty, what):
+    def f(cfg, hw, port):
+        _pip_check(eid, module, pretty)
+        model = need_model(cfg, None, what)
+        return {"args": [py_for(eid), LIB_SERVER, "--engine", eid, "--model", model, "--port", str(port), "--ctx", str(ctx_tokens(cfg))],
+                "cwd": None, "env": _gpu_env(cfg), "ready": ["/health"], "alias": os.path.basename(model.rstrip("\\/"))}
+    return f
+
+
+# ---------------------------------------------------------------- Linux engines, run inside WSL
+WSL_DISTRO = "Ubuntu"
+WSL_HOME = "~/hub_engines"
+
+
+def installed_dir():
+    return os.path.join(engine_root(), "installed")
+
+
+def is_installed(eid):
+    """True when the Hub's installer finished for this engine (it leaves a small .ok file)."""
+    return os.path.isfile(os.path.join(installed_dir(), eid + ".ok"))
+
+
+def mark_installed(eid, note=""):
+    os.makedirs(installed_dir(), exist_ok=True)
+    with open(os.path.join(installed_dir(), eid + ".ok"), "w", encoding="utf-8") as f:
+        f.write(note or "installed")
+
+
+WSL_TABLE = {
+    "vllm": dict(pretty="vLLM", venv="~/wsl_vllm_env", env={"VLLM_USE_V2_MODEL_RUNNER": "0", "VLLM_WSL2_ENABLE_PIN_MEMORY": "1"}, what="a Hugging Face model folder", ready=["/health", "/v1/models"],
+                 cmd="vllm serve {model} --host 0.0.0.0 --port {port} --max-model-len {ctx} --gpu-memory-utilization 0.3 --served-model-name {alias} --enforce-eager"),
+    "sglang": dict(pretty="SGLang", venv=WSL_HOME + "/sglang/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
+                   cmd="python -m sglang.launch_server --model-path {model} --host 0.0.0.0 --port {port} --context-length {ctx} --served-model-name {alias} --mem-fraction-static 0.5"),
+    "aphrodite": dict(pretty="Aphrodite", venv=WSL_HOME + "/aphrodite/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
+                      cmd="aphrodite run {model} --host 0.0.0.0 --port {port} --max-model-len {ctx} --served-model-name {alias} --gpu-memory-utilization 0.3 --enforce-eager"),
+    "tensorrt_llm": dict(pretty="TensorRT-LLM", venv=WSL_HOME + "/tensorrt_llm/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
+                         pre="export LD_LIBRARY_PATH=$HOME/hub_engines/tensorrt_llm/mpi/root/usr/lib/x86_64-linux-gnu:$HOME/hub_engines/tensorrt_llm/mpi/root/usr/lib/x86_64-linux-gnu/openmpi/lib:$LD_LIBRARY_PATH; export OPAL_PREFIX=$HOME/hub_engines/tensorrt_llm/mpi/root/usr; export PATH=$OPAL_PREFIX/bin:$PATH; export OPAL_LIBDIR=$OPAL_PREFIX/lib/x86_64-linux-gnu/openmpi/lib; export OPAL_DATADIR=$OPAL_PREFIX/share; export OMPI_MCA_btl=self,vader,tcp; export OMPI_MCA_btl_vader_single_copy_mechanism=none; export OMPI_MCA_btl_tcp_if_include=lo; export OMPI_MCA_oob_tcp_if_include=lo; export OMPI_MCA_orte_base_help_aggregate=0; ",
+                         cmd="trtllm-serve {model} --host 0.0.0.0 --port {port}"),
+    "deepspeed_mii": dict(pretty="DeepSpeed-MII", venv=WSL_HOME + "/deepspeed_mii/venv", alias_is_path=True, what="a Hugging Face model folder", ready=["/health", "/v1/models"],
+                          cmd="python -m mii.entrypoints.openai_api_server --model {model} --port {port} --host 0.0.0.0"),
+    "lmdeploy": dict(pretty="LMDeploy", venv=WSL_HOME + "/lmdeploy/venv", what="a Hugging Face model folder", ready=["/v1/models"],
+                     cmd="lmdeploy serve api_server {model} --backend pytorch --server-name 0.0.0.0 --server-port {port} --model-name {alias}"),
+    "modular_max": dict(pretty="Modular MAX", venv=WSL_HOME + "/modular_max/venv", what="a Hugging Face model folder", ready=["/v1/models", "/health"], alias_is_path=True,
+                        cmd="max serve --model-path {model} --port {port} --host 0.0.0.0 --devices cpu"),
+    "lightllm": dict(pretty="LightLLM", venv=WSL_HOME + "/lightllm/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models", "/health_check"],
+                     cmd="python -m lightllm.server.api_server --model_dir {model} --host 0.0.0.0 --port {port} --max_req_total_len {ctx} --tp 1 --max_total_token_num 65536 --batch_max_tokens 2048 --running_max_req_size 4"),
+    "tgi": dict(pretty="Text Generation Inference", venv=WSL_HOME + "/tgi/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
+                cmd="text-generation-launcher --model-id {model} --hostname 0.0.0.0 --port {port} --max-total-tokens {ctx}"),
+    "lorax": dict(pretty="LoRAX", venv=WSL_HOME + "/lorax/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
+                  cmd="lorax-launcher --model-id {model} --hostname 0.0.0.0 --port {port}"),
+    "ktransformers": dict(pretty="KTransformers", venv=WSL_HOME + "/ktransformers/venv", what="a Hugging Face model folder", ready=["/v1/models", "/health"],
+                          cmd="ktransformers --model_path {model} --host 0.0.0.0 --port {port}"),
+}
+
+
+def wsl_run(script, timeout=60):
+    return subprocess.run(["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", script], capture_output=True, text=True,
+                          timeout=timeout, creationflags=0x08000000)
+
+
+def _wsl_spec(eid):
+    t = WSL_TABLE[eid]
+
+    def f(cfg, hw, port):
+        import shlex
+        if not is_installed(eid):
+            raise RuntimeError(f"{t['pretty']} is not set up in WSL yet. Press Install for it in the Hub first.")
+        model = need_model(cfg, None, t["what"])
+        alias = os.path.basename(model.rstrip("\\/"))
+        if t.get("alias_is_path"):
+            alias = wsl_path(model)   # this server only answers to the full model path
+        env = dict(_gpu_env(cfg), **t.get("env", {}))
+        pre = "export CUDA_HOME=/usr/local/cuda-13.3; export PATH=$CUDA_HOME/bin:$PATH; export CCACHE_DISABLE=1; " + "".join("export %s=%s; " % kv for kv in env.items())
+        pre += t.get("pre", "")
+        cmd = t["cmd"].format(model=shlex.quote(wsl_path(model)), port=port, ctx=ctx_tokens(cfg), alias=shlex.quote(alias))
+        script = pre + "source %s/bin/activate; cd ~; exec %s" % (t["venv"], cmd)
+        stop = ["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", "pkill -f -- '--port %d( |$)'; true" % port]
+        return {"args": ["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", script], "cwd": None, "ready": t["ready"],
+                "alias": alias, "stop_cmd": stop}
+    return f
 
 
 SPECS = {
     "koboldcpp": _kobold, "llamafile": _llamafile, "llama_swap": _llama_swap, "ik_llama_cpp": _ik,
-    "llama_cpp_python": _llama_cpp_python, "lmdeploy": _lmdeploy, "litgpt": _litgpt, "modular_max": _modular_max,
-    "tabbyapi": _tabbyapi, "mistral_rs": _mistralrs,
+    "llama_cpp_python": _llama_cpp_python, "litgpt": _litgpt,
+    "kinetic": _kinetic, "rai": _rai, "bitnet_cpp": _bitnet, "llama2_c": _llama2c,
+    "tabbyapi": _tabbyapi, "exllamav2": _exllamav2, "exllamav3": _exllamav3, "mistral_rs": _mistralrs,
+    "onnxruntime_genai": _lib("onnxruntime_genai", "onnxruntime_genai", "ONNX Runtime GenAI", "a model folder made for ONNX Runtime GenAI (it holds genai_config.json)"),
+    "openvino_genai": _lib("openvino_genai", "openvino_genai", "OpenVINO GenAI", "an OpenVINO model folder"),
+    "mnn": _lib("mnn", "MNN", "MNN", "an MNN model folder (it holds config.json)"),
+    "airllm": _lib("airllm", "airllm", "AirLLM", "a Hugging Face model folder"),
 }
+for _eid in WSL_TABLE:
+    SPECS[_eid] = _wsl_spec(_eid)
 
 # Engines that have nothing to start. Each has the plain reason the window shows.
 NO_SERVER = {
-    "llama2_c": "llama2.c is a teaching program. It runs one small model once from the command line and has no server.",
-    "bitnet_cpp": "BitNet.cpp is source code that has to be built before it can serve. The Hub cannot build it yet.",
     "polystrata": "PolyStrata is source code that has to be built before it can serve. The Hub cannot build it yet.",
     "speedy": "Speedy is source code that has to be built before it can serve. The Hub cannot build it yet.",
-    "kinetic": "Kinetic is source code that has to be built before it can serve. The Hub cannot build it yet.",
     "reflex": "Reflex is source code (a research engine) that has to be built before it can serve. The Hub cannot build it yet.",
-    "rai": "RAI is a Rust program that has to be built before it can serve. The Hub cannot build it yet.",
     "candle": "Candle is a library for programmers. It has no server of its own to start.",
     "burn": "Burn is a library for programmers. It has no server of its own to start.",
-    "exllamav2": "ExLlamaV2 is a library. To serve a model with it, start TabbyAPI.",
-    "exllamav3": "ExLlamaV3 is a library. To serve a model with it, start TabbyAPI.",
-    "onnxruntime_genai": "ONNX Runtime GenAI is a library for programmers. It has no server of its own to start.",
-    "openvino_genai": "Intel OpenVINO GenAI is a library for programmers. It has no server of its own to start.",
-    "mnn": "MNN is a library for programmers. It has no server of its own to start.",
     "transformers_js": "Transformers.js runs inside a web page or Node program. It has no server of its own to start.",
     "webllm": "WebLLM runs inside a web page. It has no server of its own to start.",
-    "airllm": "AirLLM is a library for programmers. It has no server of its own to start.",
     "strata": "Strata is started by the Claude desktop app, not by the Hub. The Hub shows what Strata uses and never starts or stops it.",
 }
-WSL_ENGINES = {"vllm", "ktransformers", "polystrata_linux", "sglang", "tensorrt_llm", "tgi", "deepspeed_mii", "aphrodite", "lorax", "lightllm"}
+WSL_ENGINES = {"polystrata_linux"}
 
 
 def build(eid, cfg, hw, port):

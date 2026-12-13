@@ -178,6 +178,11 @@ def status(eid=None):
     st = _read_state()
     if st.get("pid") and _alive(st["pid"]) and (eid is None or st.get("engine") == eid):
         return dict(st, running=True)
+    try:
+        import publish
+        publish.mark_stopped_if_dead()
+    except Exception:
+        pass
     return {"running": False}
 
 
@@ -204,8 +209,15 @@ def start(eid, cfg, hw, port=8080):
     if spec:
         st["ready"] = spec.get("ready") or serve_specs.OPENAI_READY
         st["openai"] = spec.get("openai", True)
+        if spec.get("stop_cmd"):
+            st["stop_cmd"] = spec["stop_cmd"]   # engines inside WSL need this to end the program that runs there
     with open(_state_file(), "w", encoding="utf-8") as f:
         json.dump(st, f)
+    try:
+        import publish
+        publish.write(st, cfg, hw, "starting")   # other programs read this file to find the running model
+    except Exception:
+        pass
     return st
 
 
@@ -214,14 +226,40 @@ def stop():
     st = _read_state()
     pid = st.get("pid")
     if pid and _alive(pid):
+        if st.get("stop_cmd"):
+            try:
+                subprocess.run(st["stop_cmd"], capture_output=True, timeout=30, creationflags=NO_WINDOW)
+            except Exception:
+                pass
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=20, creationflags=NO_WINDOW)
         with open(_state_file(), "w", encoding="utf-8") as f:
             json.dump({}, f)
+        try:
+            import publish
+            publish.mark_stopped("stopped by the Hub")
+        except Exception:
+            pass
         return True
+    try:
+        import publish
+        publish.mark_stopped_if_dead()
+    except Exception:
+        pass
     return False
 
 
 def wait_ready(st, timeout=120):
+    """Poll the server's health page until it answers, then publish it as running. Returns True/False."""
+    ok = _wait_ready_inner(st, timeout)
+    try:
+        import publish
+        publish.mark_ready() if ok else publish.mark_stopped_if_dead()
+    except Exception:
+        pass
+    return ok
+
+
+def _wait_ready_inner(st, timeout=120):
     """Poll the server's health page until it answers. Returns True/False."""
     end = time.time() + timeout
     while time.time() < end:
@@ -270,13 +308,33 @@ def speed_test(st, n_predict=64):
         if n <= 0 or ns <= 0:
             raise RuntimeError("The server did not report a speed.")
         return {"tok_s": n / (ns / 1e9), "latency_ms": float(d.get("prompt_eval_duration") or 0) / 1e6}
+    if st.get("engine") == "rai":   # RAI has its own small API and reports its own speed
+        body = json.dumps({"messages": [{"role": "user", "content": "Write a short paragraph about the sea, the waves and the wind."}],
+                           "max_tokens": n_predict}).encode()
+        req = urllib.request.Request(st["url"] + "/api/chat", data=body, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            d = json.loads(r.read().decode())
+        if float(d.get("tok_per_sec") or 0) <= 0:
+            raise RuntimeError("The server did not report a speed.")
+        return {"tok_s": float(d["tok_per_sec"]), "latency_ms": float(d.get("prefill_ms") or 0)}
+    if st.get("engine") == "litgpt":   # LitGPT serves /predict and returns plain text, so tokens are estimated from the words
+        body = json.dumps({"prompt": "Write a short paragraph about the sea, the waves and the wind.", "max_new_tokens": n_predict}).encode()
+        req = urllib.request.Request(st["url"] + "/predict", data=body, headers={"Content-Type": "application/json"})
+        t0 = time.time()
+        with urllib.request.urlopen(req, timeout=300) as r:
+            d = json.loads(r.read().decode())
+        dt = max(time.time() - t0, 1e-3)
+        words = len(str(d.get("output", "")).split())
+        if words <= 0:
+            raise RuntimeError("The server did not answer.")
+        return {"tok_s": words * 1.3 / dt, "latency_ms": 0.0}
     if st.get("engine") == "basalt" or (st.get("openai") and st.get("engine") in serve_specs.SPECS):
         url = st["url"] + "/v1/chat/completions"
         if st.get("openai"):   # warm-up so engines that load the model on the first request (llama-swap) are not timed while loading
             warm = json.dumps({"model": st.get("alias") or "", "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 1}).encode()
             urllib.request.urlopen(urllib.request.Request(url, data=warm, headers={"Content-Type": "application/json"}), timeout=600).read()
         body = json.dumps({"model": st.get("alias") or "", "messages": [{"role": "user", "content": "Write a short paragraph about the sea, the waves and the wind."}],
-                           "max_tokens": n_predict, "temperature": 0.2, "reasoning_effort": "none"}).encode()
+                           "max_tokens": n_predict, "temperature": 0.2, **({} if st.get("engine") == "lmdeploy" else {"reasoning_effort": "none"})}).encode()
         req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
         t0 = time.time()
         with urllib.request.urlopen(req, timeout=300) as r:

@@ -34,6 +34,19 @@ Turn on "Start Engine Hub when I sign in" in Settings if you want it to start wi
 
 The active engine is written to `%APPDATA%\EngineHub\active_engine.json`, so any program can read which engine you chose.
 
+### Using a loaded model
+
+When an engine has started and is healthy, the Hub asks "Where do you want to use this model?" (the "Use this model..." button asks again later):
+
+1. **In my browser** - the engine's own page if it has one (llama.cpp, KoboldCpp, llamafile), otherwise a small built-in chat page the Hub serves on 127.0.0.1.
+2. **In another program** - pick a registered program (or "Add a program") and the Hub hands over the address, writing the program's settings where it can.
+3. **Just keep it running** - shows the address to copy.
+
+What is running is published (local only) in `%APPDATA%\EngineHub\running_engine.json`, with a second copy in `published\running_engine.json` next to the program
+(for programs inside WSL). Fields: `state` (starting, running, stopped), `engine`, `model_name`, `model_path`, `host`, `port`,
+`base_url` (OpenAI style, ends in /v1), `api_key`, `gpus`, `started_at`, `stopped_at`. Registered programs live in `%APPDATA%\EngineHub\clients.json`
+(built in: Model Lab Recursive Learning and ComfyUI). Starting a model on a graphics card that is already busy asks first. The Hub never stops an engine it did not start.
+
 ## Catalog
 
 The engines live in `engine_hub\catalog_a.py` to `catalog_d.py`. Each entry has a name, a short line, how it works,

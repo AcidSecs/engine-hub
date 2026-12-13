@@ -12,6 +12,8 @@ from core import S, save_settings, log, ENGINES, BY_ID, engine_state, section_te
     hw_icon, Switch, TitleLabel, ReadAloud, ReadAloudBar, app_icon, setup_logging, crash_hook
 import moe
 import gpuusers
+import installer
+import publish, usewhere, clients
 import sysinfo, hwdetail, profiler, optimizer, executor, perf, launcher, skins, panels, dialogs, updater, autostart_guard
 from optimizer import QUESTIONS, choose_engine
 
@@ -77,6 +79,22 @@ class RunWorker(QThread):
                 self.done.emit({"job": "test", "ok": True, "r": r})
         except Exception as e:
             self.done.emit({"job": self.job, "ok": False, "error": str(e)})
+
+
+class InstWorker(QThread):
+    """Installs one engine in the background with the Hub's own recipes."""
+    done = Signal(object)
+    say = Signal(str)
+
+    def __init__(self, eid):
+        super().__init__(); self.eid = eid
+
+    def run(self):
+        try:
+            ok, msg = installer.install(self.eid, lambda t: self.say.emit(str(t)[-160:]))
+        except Exception as ex:
+            ok, msg = False, str(ex)
+        self.done.emit({"id": self.eid, "ok": ok, "msg": msg})
 
 
 class UpdWorker(QThread):
@@ -352,11 +370,12 @@ class Hub(QMainWindow):
         self.pill = QLabel(""); self.pill.setStyleSheet(f"color:{C.GREEN};background:{C.INNER};border-radius:10px;padding:3px 12px")
         self.run_btn = QPushButton("▶  Start"); self.run_btn.clicked.connect(self.toggle_engine)
         self.upd_btn = QPushButton("\u27f3  Update"); self.upd_btn.clicked.connect(self.update_selected); self.upd_btn.setVisible(False)
+        self.inst_btn = QPushButton("\u2b07  Install"); self.inst_btn.clicked.connect(self.install_selected); self.inst_btn.setVisible(False); self.instw = None
         self.use_btn = QPushButton("Use this engine"); self.use_btn.setObjectName("primary"); self.use_btn.clicked.connect(lambda: self.use_selected())
         self.open_btn = QPushButton("Project page"); self.open_btn.clicked.connect(self.open_link)
         self.name_lab.setMinimumWidth(1); self.pill.setMinimumWidth(1)
         head.addWidget(self.name_lab); head.addWidget(self.pill); head.addStretch()
-        head.addWidget(self.upd_btn); head.addWidget(self.run_btn); head.addWidget(self.use_btn); head.addWidget(self.open_btn)
+        head.addWidget(self.inst_btn); head.addWidget(self.upd_btn); head.addWidget(self.run_btn); head.addWidget(self.use_btn); head.addWidget(self.open_btn)
         v.addLayout(head)
         self.short_lab = QLabel(""); self.short_lab.setWordWrap(True); self.short_lab.setStyleSheet(f"color:{C.DIM};font-size:14px")
         v.addWidget(self.short_lab)
@@ -446,7 +465,9 @@ class Hub(QMainWindow):
         self.m_mem = QLineEdit(); self.m_mem.setPlaceholderText("video memory used (GB)")
         memb = QPushButton("Read memory now"); memb.setObjectName("small"); memb.clicked.connect(self.read_mem_now)
         saveb = QPushButton("Save"); saveb.setObjectName("small"); saveb.clicked.connect(self.save_manual)
-        for w in (self.test_btn, self.m_tok, self.m_lat, self.m_mem, memb, saveb):
+        self.use_btn = QPushButton("Use this model..."); self.use_btn.setObjectName("small"); self.use_btn.clicked.connect(lambda: self.ask_where())
+        self.use_btn.setToolTip("Choose where to use the running model: your browser, another program, or just keep it running." if S.get("tooltips", True) else "")
+        for w in (self.test_btn, self.use_btn, self.m_tok, self.m_lat, self.m_mem, memb, saveb):
             form.addWidget(w)
         self.perf_view = QTextBrowser(); fv.addWidget(self.perf_view, 1)
         self.tabs.addTab(ft, "Performance")
@@ -1096,7 +1117,28 @@ class Hub(QMainWindow):
         self.update_speed(); self.refresh_perf(); self.status.setText("Run saved")
 
     # ------------------------------------------------------------------ start, stop, test
+    def sync_install_button(self):
+        e = self.current()
+        ok = bool(e) and installer.can_install(e["id"]) and engine_state(e) not in ("installed", "downloaded", "set up in WSL", "read only")
+        self.inst_btn.setVisible(ok)
+        if ok:
+            self.inst_btn.setToolTip("Installs this engine for you (it can take several minutes). Nothing is deleted." if S.get("tooltips", True) else "")
+
+    def install_selected(self):
+        e = self.current()
+        if not e or (self.instw and self.instw.isRunning()):
+            self.status.setText("An install is already running"); return
+        self.inst_btn.setEnabled(False)
+        self.instw = InstWorker(e["id"]); self.instw.say.connect(lambda t, n=e["name"]: self.status.setText(f"{n}: {t}"))
+        self.instw.done.connect(self.on_installed); self.instw.start()
+
+    def on_installed(self, r):
+        self.inst_btn.setEnabled(True)
+        self.status.setText(("Installed: " if r["ok"] else "Install failed: ") + r["msg"])
+        self.fill_list(); self.sync_run_button()
+
     def sync_update_button(self):
+        self.sync_install_button()
         e = self.current()
         ok = bool(e) and updater.can_update(e) and engine_state(e) in ("installed", "downloaded")
         self.upd_btn.setVisible(ok)
@@ -1144,6 +1186,10 @@ class Hub(QMainWindow):
             launcher.build_command(e["id"], cfg, self.hw, int(S.get("server_port", 8080)))
         except Exception as ex:
             QMessageBox.information(self, "Start", str(ex)); return
+        warn = self.busy_card_warning(cfg)
+        if warn and QMessageBox.question(self, "Busy graphics card", warn + ".\n\nSomething else is using memory on a card this model may use. "
+                                         "The Hub will not stop it. Start anyway?") != QMessageBox.Yes:
+            return
         self._mem_base = sum(g["used_gb"] for g in sysinfo.detect_gpus())
         self.status.setText(f"Starting {e['name']}... this can take a minute while the model loads")
         self.run_btn.setEnabled(False)
@@ -1221,6 +1267,26 @@ class Hub(QMainWindow):
         if on:
             self.guard_startup(show=True)
 
+    def ask_where(self):
+        """Plain question after a model is loaded: browser, another program, or just keep it running."""
+        try:
+            if publish.read().get("state") != "running":
+                self.status.setText("No model is running, so there is nothing to use yet"); return
+            if getattr(self, "_where", None) and self._where.isVisible():
+                self._where.refresh(); self._where.raise_(); return
+            self._where = usewhere.WhereDialog(self, self.ra); self._where.setModal(False); self._where.show()
+        except Exception:
+            log.exception("use-where window failed")
+
+    def busy_card_warning(self, cfg):
+        """Text naming graphics cards that already hold memory, or '' when none. Used before starting a model."""
+        if cfg.get("gpu_layers") == "cpu":
+            return ""
+        busy = [g for g in sysinfo.detect_gpus() if g.get("used_gb", 0) >= 1.0]
+        if not busy:
+            return ""
+        return "; ".join("%s already has %.1f GB in use" % (g["name"], g["used_gb"]) for g in busy)
+
     def stop_engine(self):
         if launcher.stop():
             self.status.setText("Engine stopped")
@@ -1242,6 +1308,7 @@ class Hub(QMainWindow):
                 self.status.setText(f"Running at {r['st']['url']}  (open it in your browser to chat)")
                 self.fill_list(); self.sync_run_button(); self.refresh_perf()
                 QTimer.singleShot(200, lambda: self.run_test())
+                QTimer.singleShot(600, lambda: self.ask_where())
             else:
                 launcher.stop(); self.sync_run_button()
                 QMessageBox.warning(self, "Start", "The engine did not become ready. The log folder has its server log.\n\n" + (r.get("error") or ""))

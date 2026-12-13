@@ -10,11 +10,12 @@ from PySide6.QtWidgets import (QApplication, QSystemTrayIcon, QMenu, QMainWindow
 import core as C
 from core import S, save_settings, log, ENGINES, BY_ID, engine_state, section_text, section_html, asset, glossy_icon, \
     hw_icon, Switch, TitleLabel, ReadAloud, ReadAloudBar, app_icon, setup_logging, crash_hook
+import moe
 import sysinfo, hwdetail, profiler, optimizer, executor, perf, launcher, skins, panels, dialogs
 from optimizer import QUESTIONS, choose_engine
 
 QUANTS = ["Q2_K", "Q3_K_M", "Q4_K_S", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "IQ4_XS", "FP8", "FP16", "BF16", "NVFP4", "MXFP4", "AWQ", "GPTQ"]
-TAB_CFG, TAB_PLAN, TAB_WHY, TAB_PERF, TAB_ABOUT = range(5)
+TAB_CFG, TAB_PLAN, TAB_WHY, TAB_PERF, TAB_ABOUT, TAB_MOE = range(6)
 
 
 def fmt_ctx(k):
@@ -385,6 +386,13 @@ class Hub(QMainWindow):
         b2 = ReadAloudBar(self.ra); b2.setVisible(S.get("read_aloud_buttons", True)); self.bars.append(b2); ev.addWidget(b2)
         self.view = QTextBrowser(); ev.addWidget(self.view, 1)
         self.tabs.addTab(ex, "About this engine")
+
+        # ---- mixture of experts (grayed out unless the chosen model is one)
+        mt = QWidget(); mv = QVBoxLayout(mt); mv.setContentsMargins(0, 6, 0, 0); mv.setSpacing(6)
+        mb2 = ReadAloudBar(self.ra); mb2.setVisible(S.get("read_aloud_buttons", True)); self.bars.append(mb2); mv.addWidget(mb2)
+        self.moe_view = QTextBrowser(); mv.addWidget(self.moe_view, 1)
+        self.tabs.addTab(mt, "MoE")
+        self.tabs.setTabEnabled(TAB_MOE, False)
         self.ra.on_change = lambda st: [x.refresh(st) for x in self.bars]
         self.tabs.currentChanged.connect(self.on_tab)
 
@@ -782,6 +790,74 @@ class Hub(QMainWindow):
         return {"plan": p, "est": est, "adj": adj, "factor": fac, "runs": n, "note": note, "mem": mem, "cfg": cfg}
 
     def refresh_plan(self):
+        self.refresh_plan_core()
+        try:
+            self.refresh_moe()
+        except Exception:
+            log.exception("moe panel failed")
+
+    def refresh_moe(self):
+        """Fills the MoE tab, or grays the tab out and clears it when the model is not a mixture of experts."""
+        if not hasattr(self, "moe_view") or not self.cur_id:
+            return
+        cfg = S.get("config", {}).get(self.cur_id, {})
+        path = cfg.get("model", "")
+        d = moe.info(path)
+        on = bool(d)
+        self.tabs.setTabEnabled(TAB_MOE, on)
+        tip = "" if on else "Grayed out: the chosen model is not a mixture-of-experts (MoE) model."
+        self.tabs.setTabToolTip(TAB_MOE, tip if S.get("tooltips", True) else "")
+        if not on:
+            self.moe_view.clear()
+            if self.tabs.currentIndex() == TAB_MOE:
+                self.tabs.setCurrentIndex(TAB_CFG)
+            return
+        prof = profiler.profile(path, self.hw); gb = prof.get("size_gb") or 0.0
+        p, rcfg = self.current_plan()
+        rows = p["rows"] if p else []
+        ramfree = (self.hw.get("detail", {}) or {}).get("ram_free_gb") or 0.0
+        pl = moe.place(d, gb, [r for r in rows if r["used_by_plan"]], ramfree)
+        s = pl["split"]
+        e, k, sh = d["experts"], d["used"], d["shared"]
+        h = [f"<h3 style='color:{C.ACCENT}'>Mixture of experts</h3>"]
+        facts = []
+        if e:
+            facts.append(f"<b>{e}</b> routed experts per layer, <b>{k or '?'}</b> used for each word")
+        facts.append(f"<b>{sh}</b> shared (always-on) expert{'s' if sh != 1 else ''} per layer" if sh else "no shared expert (all experts are routed)")
+        if d["layers"]:
+            facts.append(f"{d['layers']} layers" + (f", the first {d['dense_lead']} are plain (no experts)" if d["dense_lead"] else ""))
+        h.append("<p>" + "<br>".join(facts) + f"<br><span style='color:{C.DIM}'>Read from {d['source']}.</span></p>")
+        if gb:
+            ab = d.get("active_b")
+            act_txt = f"about {s['active']:.1f} GB of the {gb:.1f} GB file is read for each word" + (f" (about {ab:g} billion active parameters, from the name)" if ab else "")
+            h.append(f"<p><b>Active part:</b> {act_txt}. "
+                     f"Always used (attention, shared experts, embeddings): about {s['always']:.1f} GB. "
+                     f"Routed experts: about {s['routed']:.1f} GB in total, of which {k or '?'} of {e} are picked per word."
+                     + ("" if s["known"] else " <i>Sizes are a rough guess because only the name was available.</i>") + "</p>")
+            if pl["cards"]:
+                h.append(f"<h3 style='color:{C.ACCENT}'>Where it would sit</h3><table cellpadding=5>"
+                         "<tr><th align=left>Place</th><th align=left>Always used</th><th align=left>Routed experts</th><th align=left>Share of all experts</th></tr>")
+                for c in pl["cards"]:
+                    share = (c["experts"] / s["routed"] * 100) if s["routed"] else 0
+                    h.append(f"<tr><td>GPU {c['n']}  {c['name']}</td><td>{c['always']:.1f} GB</td><td>{c['experts']:.1f} GB</td><td>{share:.0f} %</td></tr>")
+                sh_ram = (pl["ram_experts"] / s["routed"] * 100) if s["routed"] else 0
+                h.append(f"<tr><td>System RAM</td><td>{pl['ram_always']:.1f} GB</td><td>{pl['ram_experts']:.1f} GB</td><td>{sh_ram:.0f} %</td></tr></table>")
+                if pl["ram_experts"] > 0.05:
+                    h.append(f"<p>{pl['ram_experts']:.1f} GB of experts do not fit on the cards, so they stay in system RAM"
+                             + (f" ({ramfree:.0f} GB free right now)" if ramfree else "")
+                             + ". That works well for a mixture model: only {0} of {1} experts are read for each word, so the slow part is small. "
+                             "llama.cpp gets <i>--n-cpu-moe</i> from the Hub for this.".format(k or "a few", e) + "</p>")
+                else:
+                    h.append("<p>All experts fit on the cards.</p>")
+                if len([c for c in pl['cards'] if c['always'] + c['experts'] > 0.05]) > 1:
+                    h.append("<p>With several cards, pipeline mode puts different layers (and their experts) on different cards. "
+                             "True expert parallelism (each card owns whole experts) is not offered by llama.cpp yet.</p>")
+            h.append(f"<p style='color:{C.DIM}'>All numbers are estimates. The model keeps its real routing choices secret until it runs, so which experts get used most is unknown here.</p>")
+        else:
+            h.append("<p>Pick a model file to see how big the active part is and where each part would sit.</p>")
+        self.moe_view.setHtml("".join(h))
+
+    def refresh_plan_core(self):
         if not hasattr(self, "budget") or not self.hw:
             return
         p, cfg = self.current_plan()
@@ -931,6 +1007,17 @@ class Hub(QMainWindow):
         if launcher.status().get("running"):
             QMessageBox.information(self, "Start", "An engine started by the Hub is already running. Stop it first."); return
         cfg = self.resolved_cfg(e["id"])
+        mi = moe.info(cfg.get("model", ""))
+        if mi:
+            prof = profiler.profile(cfg.get("model", ""), self.hw)
+            pp_, _c = self.current_plan()
+            pl = moe.place(mi, prof.get("size_gb") or 0.0, [r for r in (pp_["rows"] if pp_ else []) if r["used_by_plan"]])
+            if pl["ram_experts"] > 0.05 and pl["split"]["routed"]:
+                moe_layers = max((mi["layers"] or 0) - mi["dense_lead"], 0)
+                if moe_layers:
+                    cfg["n_cpu_moe"] = max(1, min(moe_layers, int(round(moe_layers * pl["ram_experts"] / pl["split"]["routed"] + 0.49))))
+                else:
+                    cfg["cpu_moe"] = True
         try:
             launcher.build_command(e["id"], cfg, self.hw, int(S.get("server_port", 8080)))
         except Exception as ex:

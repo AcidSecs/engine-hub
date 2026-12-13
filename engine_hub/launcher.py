@@ -57,6 +57,10 @@ def build_command(eid, cfg, hw, port=8080):
         args += ["-ngl", "999"]
     elif layers == "cpu":
         args += ["-ngl", "0"]
+    if cfg.get("n_cpu_moe"):
+        args += ["--n-cpu-moe", str(int(cfg["n_cpu_moe"]))]
+    elif cfg.get("cpu_moe"):
+        args += ["--cpu-moe"]
     if (hw or {}).get("gpus") and len(hw["gpus"]) > 1:
         if cfg.get("tensor_parallel"):
             args += ["--split-mode", "row"]

@@ -1251,6 +1251,9 @@ class Hub(QMainWindow):
             log.info("exit"); QApplication.instance().quit()
 
 
+INSTANCE_KEY = "VectorNine.EngineHub.1.single"
+
+
 def main():
     sys.excepthook = crash_hook
     setup_logging(); log.info("start; python %s", sys.version.split()[0])
@@ -1262,8 +1265,26 @@ def main():
     app = QApplication(sys.argv); app.setApplicationName(C.APP)
     app.setStyleSheet(C.build_style(S.get("zoom", 100) / 100.0)); app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
+    # One copy only: a second launch just brings the first window forward and exits.
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    _sock = QLocalSocket(); _sock.connectToServer(INSTANCE_KEY)
+    if _sock.waitForConnected(500):
+        _sock.write(b"show"); _sock.flush(); _sock.waitForBytesWritten(500)
+        log.info("already running; asked the running copy to show its window")
+        sys.exit(0)
+    QLocalServer.removeServer(INSTANCE_KEY)
+    _server = QLocalServer(app); _server.listen(INSTANCE_KEY)
     launcher.init(C.DATA)
     win = Hub()
+    def _bring_forward():
+        win.showNormal(); win.raise_(); win.activateWindow()
+    def _on_second_launch():
+        c = _server.nextPendingConnection()
+        if c:
+            c.readyRead.connect(lambda: (c.readAll(), _bring_forward())); c.disconnected.connect(c.deleteLater)
+            if c.bytesAvailable():
+                c.readAll(); _bring_forward()
+    _server.newConnection.connect(_on_second_launch)
     C.set_taskbar_identity(win.winId())
     tray = QSystemTrayIcon(app_icon(), app)
     menu = QMenu()
@@ -1292,8 +1313,9 @@ def main():
     tray.setContextMenu(menu)
     tray.activated.connect(lambda r: (win.show(), win.raise_()) if r == QSystemTrayIcon.Trigger else None)
     win.tray_cb = refresh_tray; refresh_tray(); tray.show()
-    if "--show" in sys.argv or "--shot" in sys.argv:
-        win.show()
+    # The window opens on every normal start. Only "--tray" starts it hidden in the tray.
+    if "--tray" not in sys.argv:
+        win.show(); win.raise_(); win.activateWindow()
     if "--shot" in sys.argv:
         out = sys.argv[sys.argv.index("--shot") + 1]
         QTimer.singleShot(12000, lambda: (win.grab().save(out), app.quit()))

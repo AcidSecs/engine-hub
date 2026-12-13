@@ -641,7 +641,7 @@ class Hub(QMainWindow):
                 self.status.setText(f"Loaded your saved profile '{name}' for this model"); break
 
     def pick_file(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Pick a model file", self.model_edit.text() or "", "Models (*.gguf *.safetensors *.onnx *.bin *.pt);;All files (*)")
+        f, _ = QFileDialog.getOpenFileName(self, "Pick a model file", self.model_edit.text() or "", "Models (*.gguf *.basalt *.safetensors *.onnx *.bin *.pt);;All files (*)")
         if f:
             self.model_edit.setText(os.path.normpath(f)); self.after_model_pick()
 
@@ -1080,7 +1080,7 @@ class Hub(QMainWindow):
     def start_engine(self):
         e = self.current()
         if not e or not launcher.can_launch(e["id"]):
-            QMessageBox.information(self, "Start", "This engine has no one-click start yet. llama.cpp has one today; "
+            QMessageBox.information(self, "Start", "This engine has no one-click start yet. llama.cpp and Basalt have one today; "
                                     "for the others the Hub records your choice."); return
         if launcher.status().get("running"):
             QMessageBox.information(self, "Start", "An engine started by the Hub is already running. Stop it first."); return
@@ -1152,6 +1152,12 @@ class Hub(QMainWindow):
         res.append((bool(cfg.get("model")) and bool(prof.get("exists")), "Model: " + (os.path.basename(cfg["model"]) if cfg.get("model") else "none picked yet")))
         if e["id"] == "llama_cpp" and prof.get("exists"):
             res.append((prof.get("format") == "gguf", f"Format: {prof.get('format')} (llama.cpp needs a .gguf file)"))
+        if e["id"] == "basalt":
+            bw = sysinfo.blackwell_cards(self.hw)
+            res.append((bool(bw), "Blackwell card: " + (", ".join(f"GPU {i + 1} {g['name']}" for i, g in bw) if bw else "none found (Basalt cannot run on this PC)")))
+            if prof.get("exists"):
+                res.append((prof.get("format") == "basalt", f"Format: {prof.get('format')} (Basalt needs a .basalt file)"))
+            res.append((bool(launcher.find_exe("basalt")), "Basalt program: " + ("found" if launcher.find_exe("basalt") else "missing, download Basalt first")))
         res.append((bool(self.hw.get("gpus")), f"Graphics cards: {len(self.hw.get('gpus', []))} found"))
         p, _ = self.current_plan()
         if p and p["model_gb"]:
@@ -1245,7 +1251,7 @@ class Hub(QMainWindow):
 
     def apply_answers(self, a):
         S["last_answers"] = a; save_settings(S)
-        res = choose_engine(a)
+        res = choose_engine(a, self.hw)
         if not res:
             QMessageBox.information(self, "Auto mode", "No engine fits those answers."); return
         best = res[0][1]

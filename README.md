@@ -1,4 +1,4 @@
-# Engine Hub
+﻿# Engine Hub
 
 A Windows tray program for people who run AI models on their own computer.
 It lists more than 50 local inference engines (llama.cpp, vLLM, Ollama, Strata, KoboldCpp and many more),
@@ -11,6 +11,7 @@ and lets you pick the active engine with a simple radio-style list.
 - **Auto mode** asks four fixed questions (model format, fit, job, graphics card) and shows its reasons for the engine it picks.
 - **Manual mode** shows every engine with its status: installed, downloaded, not downloaded yet, WSL, or read only.
 - Every engine page has a link to its project page, so you download from the source.
+- **Basalt** (NVIDIA Blackwell cards only, .basalt model files) has a one-click Start like llama.cpp: the Hub writes the Basalt config, picks the Blackwell card and waits until the weights are loaded. Cards before Blackwell (RTX 40 and older) are refused with a clear message.
 - Linux-only engines are marked **[WSL]** and run inside Windows Subsystem for Linux (WSL2).
 - A Read aloud bar (Play/Pause, Stop, Restart) reads any explanation out loud.
 - Tooltips can be turned off in Settings. Logs have an off switch.

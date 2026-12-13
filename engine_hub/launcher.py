@@ -7,7 +7,8 @@ import os, json, time, shutil, subprocess, urllib.request, urllib.error
 
 NO_WINDOW = 0x08000000
 DATA = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "EngineHub")
-LAUNCHABLE = {"llama_cpp"}
+LAUNCHABLE = {"llama_cpp", "basalt"}
+_LAST_ALIAS = {"v": ""}
 
 
 def init(data_dir):
@@ -24,7 +25,28 @@ def can_launch(eid):
     return eid in LAUNCHABLE
 
 
+def _basalt_dir():
+    """Folder of the unpacked Basalt release (has bin\\basalt.exe and .venv), or None."""
+    try:
+        import core
+        root = core.ENGINE_ROOT
+    except Exception:
+        root = os.environ.get("ENGINE_HUB_ROOT") or r"B:\B Drive\AI_Engines"
+    base = os.path.join(root, "basalt")
+    if not os.path.isdir(base):
+        return None
+    best = None
+    for d in sorted(os.listdir(base)):
+        p = os.path.join(base, d)
+        if os.path.isfile(os.path.join(p, "bin", "basalt.exe")):
+            best = p
+    return best
+
+
 def find_exe(eid):
+    if eid == "basalt":
+        d = _basalt_dir()
+        return os.path.join(d, "bin", "basalt.exe") if d else None
     if eid == "llama_cpp":
         p = shutil.which("llama-server")
         if p:
@@ -39,8 +61,39 @@ def find_exe(eid):
     return None
 
 
+def _basalt_command(cfg, hw, port):
+    import sysinfo
+    exe = find_exe("basalt")
+    if not exe:
+        raise RuntimeError("Basalt was not found. Download Basalt in the Hub first.")
+    model = cfg.get("model") or ""
+    if not model or not os.path.isfile(model) or not model.lower().endswith(".basalt"):
+        raise RuntimeError("Pick a Basalt model file (a .basalt file) first.")
+    bw = sysinfo.blackwell_cards(hw)
+    if not bw:
+        raise RuntimeError("Basalt needs an NVIDIA Blackwell card and none was found.")
+    # the Blackwell card with the most free memory
+    idx = max(bw, key=lambda t: t[1].get("free_gb") or 0)[0]
+    root = os.path.dirname(os.path.dirname(exe))
+    py = os.path.join(root, ".venv", "Scripts", "python.exe")
+    if not os.path.isfile(py):
+        raise RuntimeError("Basalt's Python environment is missing (folder .venv). Run: uv venv, then uv pip install -r requirements.txt")
+    alias = os.path.splitext(os.path.basename(model))[0]
+    _LAST_ALIAS["v"] = alias
+    ctx = int(float(cfg.get("context_k_tokens") or 8) * 1024)
+    conf = {"version": 2, "models": [{"model": model, "alias": alias, "gpu": idx, "kv": "int8", "max-context": ctx}],
+            "server": {"host": "127.0.0.1", "port": int(port)}}
+    os.makedirs(DATA, exist_ok=True)
+    cpath = os.path.join(DATA, "basalt_config.json")
+    with open(cpath, "w", encoding="utf-8") as f:
+        json.dump(conf, f, indent=2)
+    return [exe, "serve", "--config", cpath, "--python", py]
+
+
 def build_command(eid, cfg, hw, port=8080):
     """cfg is the resolved settings dict from optimizer.resolve. Returns the argument list, or None."""
+    if eid == "basalt":
+        return _basalt_command(cfg, hw, port)
     if eid != "llama_cpp":
         return None
     exe = find_exe(eid)
@@ -103,8 +156,10 @@ def start(eid, cfg, hw, port=8080):
         raise RuntimeError("This engine has no one-click launcher yet.")
     logdir = os.path.join(DATA, "logs"); os.makedirs(logdir, exist_ok=True)
     logf = open(os.path.join(logdir, f"{eid}_server.log"), "ab")
-    p = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
-    st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time()}
+    cwd = os.path.dirname(os.path.dirname(args[0])) if eid == "basalt" else None   # Basalt runs in its own folder
+    p = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, cwd=cwd)
+    st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time(),
+          "alias": _LAST_ALIAS["v"] if eid == "basalt" else ""}
     with open(_state_file(), "w", encoding="utf-8") as f:
         json.dump(st, f)
     return st
@@ -129,7 +184,11 @@ def wait_ready(st, timeout=120):
         try:
             with urllib.request.urlopen(st["url"] + "/health", timeout=3) as r:
                 if r.status == 200:
-                    return True
+                    if st.get("engine") == "basalt":   # Basalt answers early; "loaded" says the weights are ready
+                        if json.loads(r.read().decode() or "{}").get("loaded"):
+                            return True
+                    else:
+                        return True
         except Exception:
             pass
         if not _alive(st["pid"]):
@@ -141,6 +200,18 @@ def wait_ready(st, timeout=120):
 def speed_test(st, n_predict=64):
     """Ask the running server for a short answer and read its own timings.
     Returns {'tok_s', 'latency_ms'} or raises."""
+    if st.get("engine") == "basalt":
+        body = json.dumps({"model": st.get("alias") or "", "messages": [{"role": "user", "content": "Write a short paragraph about the sea, the waves and the wind."}],
+                           "max_tokens": n_predict, "temperature": 0.2, "reasoning_effort": "none"}).encode()
+        req = urllib.request.Request(st["url"] + "/v1/chat/completions", data=body, headers={"Content-Type": "application/json"})
+        t0 = time.time()
+        with urllib.request.urlopen(req, timeout=300) as r:
+            d = json.loads(r.read().decode())
+        dt = max(time.time() - t0, 1e-3)
+        n = int((d.get("usage") or {}).get("completion_tokens") or 0)
+        if n <= 0:
+            raise RuntimeError("The server did not report a speed.")
+        return {"tok_s": n / dt, "latency_ms": 0.0}
     body = json.dumps({"prompt": "Write a short paragraph about the sea, the waves and the wind.", "n_predict": n_predict,
                        "temperature": 0.2, "ignore_eos": True}).encode()
     req = urllib.request.Request(st["url"] + "/completion", data=body, headers={"Content-Type": "application/json"})

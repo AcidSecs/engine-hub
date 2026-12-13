@@ -39,6 +39,19 @@ def detect_gpus():
     return gpus
 
 
+def is_blackwell(name):
+    """True for NVIDIA Blackwell cards (compute capability 12.x): RTX 50 series, RTX PRO ... Blackwell, B-series, GB10, RTX Spark."""
+    n = (name or "").lower()
+    if "blackwell" in n or "rtx spark" in n or "gb10" in n or "dgx spark" in n:
+        return True
+    return bool(re.search(r"rtx\s*50[5-9]0|rtx\s*5090|\bb[123]00\b|\bgb[123]00\b", n))
+
+
+def blackwell_cards(hw):
+    """[(index, gpu dict)] of the Blackwell cards, in nvidia-smi order."""
+    return [(i, g) for i, g in enumerate((hw or {}).get("gpus") or []) if is_blackwell(g.get("name"))]
+
+
 def detect_other_gpus():
     """Names only for non-NVIDIA cards (AMD, Intel); Windows cannot report their video memory reliably here."""
     out = _powershell("Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }")

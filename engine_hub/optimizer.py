@@ -15,7 +15,8 @@ QUESTIONS = [
     ("format", "What format is the model in?",
      [("gguf", "GGUF file (one file, llama.cpp style)"), ("hf", "Hugging Face folder (safetensors)"),
       ("exl", "EXL2 or EXL3 (ExLlama)"), ("onnx", "ONNX"), ("bit", "1-bit BitNet model"),
-      ("moe_pack", "A Strata pack or other huge mixture of experts model")]),
+      ("moe_pack", "A Strata pack or other huge mixture of experts model"),
+      ("basalt", "A Basalt model file (.basalt, NVIDIA Blackwell cards only)")]),
     ("fit", "How does the model fit in video memory?",
      [("fits", "Fits fully on the graphics card"), ("part", "A bit too big, some must go to system memory"),
       ("huge", "Far too big for the card"), ("none", "No usable graphics card")]),
@@ -29,7 +30,7 @@ QUESTIONS = [
 ]
 
 
-def choose_engine(a):
+def choose_engine(a, hw=None):
     """Returns list of (score, engine_id, reasons), best first. Only selectable engines."""
     sc = {}
 
@@ -53,6 +54,10 @@ def choose_engine(a):
     if f == "moe_pack":
         for i in ("strata", "polystrata", "speedy"):
             add(i, 8, "is built for huge mixture of experts models")
+    if f == "basalt":
+        add("basalt", 12, "reads .basalt model files")
+    if f == "moe_pack" or fit == "huge":
+        add("basalt", 2, "runs big mixture of experts models on a Blackwell card")
     if fit == "fits" and gpu == "nvidia":
         for i in ("exllamav3", "exllamav2", "vllm", "llama_cpp"):
             add(i, 2, "the whole model fits on an NVIDIA card, so a card-only engine is fast")
@@ -86,6 +91,8 @@ def choose_engine(a):
     }
     for i, pts, why in jobmap[job]:
         add(i, pts, why)
+    if "basalt" in sc and hw is not None and not sysinfo.blackwell_cards(hw):
+        add("basalt", -30, "needs an NVIDIA Blackwell card and none was found")
     out = [(v[0], k, v[1]) for k, v in sc.items() if k in BY_ID and BY_ID[k]["runs"] != "info"]
     out.sort(key=lambda t: -t[0])
     return out
@@ -149,7 +156,7 @@ def derive_answers(last, prof, hw):
         if not hw.get("gpus"):
             a["fit"] = "none"
     if prof.get("exists"):
-        a["format"] = prof["format"] if prof["format"] in ("gguf", "onnx", "hf") else a["format"]
+        a["format"] = prof["format"] if prof["format"] in ("gguf", "onnx", "hf", "basalt") else a["format"]
         if prof["fit"] in ("fits", "part", "huge"):
             a["fit"] = prof["fit"]
     return a

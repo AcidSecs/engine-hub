@@ -123,3 +123,14 @@ ENGINES_A = [
         "when": "Use it when you want a processor-only setup. It needs its own model format, so models must be converted first, and it will be slower than a graphics card for large models.",
     },
 ]
+
+
+ENGINES_A.append({
+    "id": "basalt", "name": "Basalt", "runs": "native", "get": "github-release:jesdga95/basalt",
+    "link": "https://github.com/jesdga95/basalt",
+    "short": "Fast engine for NVIDIA Blackwell cards only. Runs the newest big mixture of experts models.",
+    "how": "Basalt (MIT licence, by jesdga95) is a local inference engine written in C++ and CUDA for NVIDIA Blackwell graphics cards. It needs compute capability 12.0 (the RTX 50 series and the RTX PRO Blackwell cards) or 12.1 (DGX Spark and RTX Spark, with CUDA 13). Older cards such as Ada Lovelace (RTX 40 series) and Ampere are not supported. It keeps what fits in video memory on the card and the experts of a mixture of experts model in system memory, and can use more cards. It reads its own .basalt model files, serves the OpenAI and Anthropic web formats, and has a web console. Models: Qwen3.8-Flash-Next, DeepSeek-V4.1-Flash, Qwen3.8-27B, Qwen4-35B-A3B, Qwen3.6-35B-A3B, Hy4-flash, Inkling 2 Mini, ERNIE-5.5-Flash, Gemma 4 and GLM-5.3-Flash.",
+    "why": "It is built for the one kind of card you have that is new enough (the RTX PRO 4000 Blackwell) and uses its FP4 tensor cores, so supported models run much faster than through a general engine.",
+    "best": "Qwen4-35B-A3B, Gemma 4, Inkling 2 Mini, Hy4-flash, ERNIE-5.5-Flash and DeepSeek V4.1 Flash on a Blackwell card with lots of system memory.",
+    "when": "Use it only for a model that has a .basalt pack and only on the RTX PRO 4000 Blackwell (card 2). The RTX 4060 and RTX 3050 cannot run it. For GGUF files use llama.cpp. Installed here in the Engine Hub engines folder with its own Python environment.",
+})

@@ -13,7 +13,7 @@ def profile(model_path, hw):
     if exists:
         low = path.lower()
         if os.path.isfile(path):
-            fmt = "onnx" if low.endswith(".onnx") else ("gguf" if low.endswith(".gguf") else "hf")
+            fmt = "onnx" if low.endswith(".onnx") else ("gguf" if low.endswith(".gguf") else ("basalt" if low.endswith(".basalt") else "hf"))
         else:
             try:
                 names = [f.lower() for f in os.listdir(path)]

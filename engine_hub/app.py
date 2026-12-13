@@ -5,18 +5,20 @@ Never stops or touches other engines that are already running (for example Strat
 import os, sys, re, json, time, logging, traceback, datetime
 from logging.handlers import TimedRotatingFileHandler
 
-from PySide6.QtCore import Qt, QSize, QRectF, QPointF, QTimer
+from PySide6.QtCore import Qt, QSize, QRectF, QPointF, QTimer, QThread, Signal
 from PySide6.QtGui import (QAction, QColor, QIcon, QPixmap, QPainter, QPainterPath, QPen,
-                           QLinearGradient, QRadialGradient, QPolygonF, QFont, QBrush)
+                           QLinearGradient, QRadialGradient, QPolygonF, QFont, QBrush, QFontMetrics)
 from PySide6.QtWidgets import (QApplication, QSystemTrayIcon, QMenu, QMainWindow, QWidget, QVBoxLayout,
                                QHBoxLayout, QListWidget, QListWidgetItem, QLabel, QPushButton, QTextBrowser,
-                               QCheckBox, QComboBox, QMessageBox, QDialog)
+                               QCheckBox, QComboBox, QMessageBox, QDialog, QFrame, QGridLayout, QLineEdit, QFileDialog,
+                               QTabWidget, QProgressBar, QAbstractButton)
 from PySide6.QtTextToSpeech import QTextToSpeech
 
 from catalog_a import ENGINES_A
 from catalog_b import ENGINES_B
 from catalog_c import ENGINES_C
 from catalog_d import ENGINES_D
+import sysinfo
 
 APP = "EngineHub"
 ENGINES = ENGINES_A + ENGINES_B + ENGINES_C + ENGINES_D
@@ -30,10 +32,12 @@ SETTINGS = os.path.join(DATA, "settings.json")
 ACTIVE_FILE = os.path.join(DATA, "active_engine.json")
 os.makedirs(LOGS, exist_ok=True)
 
-ACCENT = "#3fd0ff"; BG = "#0f1626"; CARD = "#18233a"; TEXT = "#e8f1ff"; DIM = "#9fb3d1"
+ACCENT = "#3fd0ff"; BG = "#0a1124"; CARD = "#0f1a33"; TEXT = "#e8f1ff"; DIM = "#93a8c9"
+GREEN = "#38e07b"; PURPLE = "#8a5cff"; LINE = "#1f3358"
 
 DEFAULTS = {"read_aloud_buttons": True, "tooltips": True, "logs": True, "start_at_signin": False,
-            "active": "strata", "auto_mode": False, "last_answers": {}}
+            "active": "strata", "auto_mode": False, "last_answers": {}, "config": {},
+            "recommended": "strata", "last_optimized": ""}
 
 
 # ------------------------------------------------------------------ settings and logs
@@ -372,18 +376,39 @@ def set_startup(on):
 
 # ------------------------------------------------------------------ window
 STYLE = f"""
-QMainWindow, QWidget, QDialog {{ background:{BG}; color:{TEXT}; font-size:14px; }}
-QListWidget {{ background:{CARD}; border:1px solid {ACCENT}; border-radius:10px; padding:4px; }}
-QListWidget::item {{ padding:8px; border-radius:8px; }}
-QListWidget::item:selected {{ background:#223a5e; }}
-QPushButton {{ background:{CARD}; border:1px solid {ACCENT}; border-radius:8px; padding:8px 14px; color:{TEXT}; }}
+QMainWindow, QDialog {{ background:{BG}; }}
+QWidget {{ color:{TEXT}; font-size:14px; }}
+QWidget#root {{ background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #0b1530,stop:0.55 #0a1124,stop:1 #0c0f22); }}
+QFrame#card {{ background:{CARD}; border:1px solid {LINE}; border-radius:12px; }}
+QFrame#cell {{ background:#0d172d; border:1px solid #1a2a4a; border-radius:8px; }}
+QFrame#tip {{ background:#0d172d; border:1px solid #1a2a4a; border-radius:10px; }}
+QFrame#toggle {{ background:#0d172d; border:1px solid #2a3f6b; border-radius:10px; }}
+QFrame#bar {{ background:transparent; border-top:1px solid {LINE}; }}
+QLabel {{ background:transparent; }}
+QPushButton {{ background:#0f1d38; border:1px solid {ACCENT}; border-radius:8px; padding:9px 16px; color:{TEXT}; }}
 QPushButton:disabled {{ color:#5b6b86; border-color:#2a3a55; }}
-QPushButton:hover:!disabled {{ background:#223a5e; }}
-QTextBrowser {{ background:{CARD}; border:1px solid #2a3a55; border-radius:10px; padding:10px; }}
+QPushButton:hover:!disabled {{ background:#18305a; }}
+QPushButton:checked {{ background:#15325c; border:1px solid {GREEN}; }}
+QPushButton#small {{ padding:5px 10px; border-color:#2a3f6b; }}
+QPushButton#primary {{ background:#1a2f66; border-color:{PURPLE}; }}
+QListWidget {{ background:transparent; border:none; outline:0; }}
+QListWidget::item {{ border:1px solid transparent; border-radius:8px; margin:2px 3px; }}
+QListWidget::item:selected {{ background:#10315a; border:1px solid {ACCENT}; }}
+QListWidget::item:hover:!selected {{ background:#0f2243; }}
+QTextBrowser {{ background:#0d172d; border:1px solid #1a2a4a; border-radius:10px; padding:10px; }}
 QCheckBox {{ padding:4px; }}
-QLabel#title {{ color:{ACCENT}; font-size:21px; font-weight:bold; }}
-QComboBox {{ background:{CARD}; border:1px solid {ACCENT}; border-radius:8px; padding:6px; }}
-QToolTip {{ background:{CARD}; color:{TEXT}; border:1px solid {ACCENT}; }}
+QComboBox {{ background:#0a1327; border:1px solid #2a3f6b; border-radius:6px; padding:5px 8px; color:#a8dcff; }}
+QComboBox QAbstractItemView {{ background:#0d172d; color:{TEXT}; selection-background-color:#18407a; }}
+QLineEdit {{ background:#0a1327; border:1px solid #2a3f6b; border-radius:6px; padding:5px 8px; color:#a8dcff; }}
+QTabWidget::pane {{ border:none; }}
+QTabBar::tab {{ background:transparent; color:{DIM}; padding:8px 20px; border-bottom:2px solid transparent; font-size:15px; }}
+QTabBar::tab:selected {{ color:{TEXT}; border-bottom:2px solid {ACCENT}; }}
+QProgressBar {{ background:#0a1327; border:none; border-radius:4px; height:8px; }}
+QProgressBar::chunk {{ background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {ACCENT},stop:1 {PURPLE}); border-radius:4px; }}
+QScrollBar:vertical {{ background:transparent; width:10px; }}
+QScrollBar::handle:vertical {{ background:#2a3f6b; border-radius:5px; min-height:30px; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height:0; }}
+QToolTip {{ background:{CARD}; color:{TEXT}; border:1px solid {ACCENT}; padding:4px; }}
 """
 
 
@@ -401,14 +426,130 @@ def section_html(e):
             + blk("Best for", e["best"]) + blk("When to use it", e["when"]) + link)
 
 
+def write_active(eid, auto=False, cfg=None, hw=None):
+    """Records the active engine plus its resolved settings, so a launcher can read one small file."""
+    try:
+        d = {"active": eid, "auto": auto, "name": BY_ID[eid]["name"],
+             "time": datetime.datetime.now().isoformat(timespec="seconds"), "settings": cfg or {}}
+        if hw:
+            d["hardware"] = {"gpus": [f"{g['name']} {g['total_gb']} GB" for g in hw.get("gpus", [])],
+                             "vram_total_gb": hw.get("vram_total"), "cpu": hw.get("cpu"),
+                             "ram_gb": hw.get("ram_gb"), "ram_speed_mts": hw.get("ram_speed"), "os": hw.get("os")}
+        with open(ACTIVE_FILE, "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=2)
+    except Exception:
+        log.exception("write active failed")
+
+
+# ------------------------------------------------------------------ small drawing helpers
+def hw_icon(kind, size=40, color="#3fd0ff"):
+    pm = QPixmap(size, size); pm.fill(Qt.transparent)
+    p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing)
+    pen = QPen(QColor(color), max(size / 20.0, 1.6)); pen.setCapStyle(Qt.RoundCap); pen.setJoinStyle(Qt.RoundJoin)
+    p.setPen(pen); p.setBrush(Qt.NoBrush); s = float(size)
+    if kind == "gpu":
+        p.drawRoundedRect(QRectF(s * .06, s * .24, s * .88, s * .5), s * .06, s * .06)
+        p.drawEllipse(QPointF(s * .32, s * .49), s * .12, s * .12)
+        p.drawEllipse(QPointF(s * .66, s * .49), s * .12, s * .12)
+        p.drawLine(QPointF(s * .14, s * .84), QPointF(s * .5, s * .84))
+    elif kind == "vram":
+        p.drawRoundedRect(QRectF(s * .1, s * .28, s * .8, s * .42), s * .05, s * .05)
+        for i in range(5):
+            x = s * (.2 + i * .15); p.drawLine(QPointF(x, s * .7), QPointF(x, s * .84))
+        p.drawLine(QPointF(s * .24, s * .49), QPointF(s * .76, s * .49))
+    elif kind == "cpu":
+        p.drawRoundedRect(QRectF(s * .25, s * .25, s * .5, s * .5), s * .05, s * .05)
+        p.drawRect(QRectF(s * .38, s * .38, s * .24, s * .24))
+        for i in range(3):
+            t = s * (.34 + i * .16)
+            p.drawLine(QPointF(t, s * .25), QPointF(t, s * .1)); p.drawLine(QPointF(t, s * .75), QPointF(t, s * .9))
+            p.drawLine(QPointF(s * .25, t), QPointF(s * .1, t)); p.drawLine(QPointF(s * .75, t), QPointF(s * .9, t))
+    elif kind == "os":
+        p.setBrush(QColor(color)); p.setPen(Qt.NoPen)
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            p.drawRoundedRect(QRectF(s * (.16 + dx * .36), s * (.16 + dy * .36), s * .32, s * .32), 2, 2)
+    elif kind == "ram":
+        p.drawRoundedRect(QRectF(s * .06, s * .3, s * .88, s * .36), s * .04, s * .04)
+        for i in range(4):
+            x = s * (.18 + i * .2); p.drawRect(QRectF(x, s * .4, s * .1, s * .16))
+        for i in range(6):
+            x = s * (.14 + i * .14); p.drawLine(QPointF(x, s * .66), QPointF(x, s * .76))
+    elif kind == "disk":
+        p.drawEllipse(QRectF(s * .18, s * .12, s * .64, s * .24))
+        p.drawLine(QPointF(s * .18, s * .24), QPointF(s * .18, s * .72)); p.drawLine(QPointF(s * .82, s * .24), QPointF(s * .82, s * .72))
+        p.drawArc(QRectF(s * .18, s * .6, s * .64, s * .24), 180 * 16, 180 * 16)
+        p.drawArc(QRectF(s * .18, s * .36, s * .64, s * .24), 180 * 16, 180 * 16)
+    elif kind == "gauge":
+        p.drawArc(QRectF(s * .12, s * .2, s * .76, s * .76), 20 * 16, 140 * 16)
+        p.drawLine(QPointF(s * .5, s * .58), QPointF(s * .7, s * .36))
+    elif kind == "layers":
+        for i in range(3):
+            y = s * (.28 + i * .2)
+            p.drawRoundedRect(QRectF(s * .14, y, s * .72, s * .13), 2, 2)
+    else:  # box
+        p.drawRoundedRect(QRectF(s * .18, s * .18, s * .64, s * .64), s * .1, s * .1)
+        p.drawLine(QPointF(s * .18, s * .4), QPointF(s * .82, s * .4))
+    p.end()
+    return pm
+
+
+class Switch(QAbstractButton):
+    """Round on/off switch drawn by us (purple when on)."""
+    def __init__(self):
+        super().__init__(); self.setCheckable(True); self.setFixedSize(56, 30); self.setCursor(Qt.PointingHandCursor)
+
+    def paintEvent(self, ev):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        on, en = self.isChecked(), self.isEnabled()
+        track = QColor("#2a3a55" if not on else "#7a4dff")
+        if not en:
+            track = QColor("#1c2638")
+        p.setPen(Qt.NoPen); p.setBrush(track); p.drawRoundedRect(QRectF(1, 2, 54, 26), 13, 13)
+        p.setBrush(QColor("#ffffff" if en else "#59657c"))
+        p.drawEllipse(QRectF(30 if on else 4, 4, 22, 22))
+
+
+class TitleLabel(QWidget):
+    """'Engine' in white and 'Hub' in the blue to purple gradient."""
+    def __init__(self, size=56):
+        super().__init__()
+        f = QFont("Bahnschrift SemiBold", 1); f.setPixelSize(size); f.setLetterSpacing(QFont.AbsoluteSpacing, 1)
+        self.f = f; fm = QFontMetrics(f)
+        self.w1 = fm.horizontalAdvance("Engine "); self.w2 = fm.horizontalAdvance("Hub")
+        self.setFixedSize(self.w1 + self.w2 + 10, fm.height() + 8)
+
+    def paintEvent(self, ev):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setFont(self.f)
+        fm = QFontMetrics(self.f); base = 4 + fm.ascent()
+        p.setPen(QColor("#f3f8ff")); p.drawText(2, base, "Engine ")
+        g = QLinearGradient(self.w1, 0, self.w1 + self.w2, 0)
+        g.setColorAt(0.0, QColor("#3fd0ff")); g.setColorAt(1.0, QColor("#b46bff"))
+        p.setPen(QPen(QBrush(g), 1)); p.drawText(2 + self.w1, base, "Hub")
+
+
+class HwWorker(QThread):
+    done = Signal(object)
+
+    def run(self):
+        try:
+            self.done.emit(sysinfo.detect(ENGINE_ROOT))
+        except Exception:
+            log.exception("hardware detection failed"); self.done.emit({})
+
+
+def fmt_ctx(k):
+    return "1M" if k >= 1024 else f"{k}K"
+
+
+# ------------------------------------------------------------------ dialogs
 class AutoDialog(QDialog):
-    def __init__(self, parent):
-        super().__init__(parent); self.setWindowTitle("Auto mode questions"); self.resize(620, 480)
+    def __init__(self, parent, defaults=None):
+        super().__init__(parent); self.setWindowTitle("Auto mode questions"); self.resize(640, 500)
         self.answers = {}; self.boxes = {}
         v = QVBoxLayout(self)
-        intro = QLabel("The same four questions every time. Your answers decide the engine.")
+        intro = QLabel("The same four questions every time. Answers the Hub could read from your PC are filled in for you.")
         intro.setWordWrap(True); v.addWidget(intro)
-        last = S.get("last_answers", {})
+        last = defaults if defaults is not None else S.get("last_answers", {})
         for key, q, opts in QUESTIONS:
             lab = QLabel(q); lab.setStyleSheet(f"color:{ACCENT};font-weight:bold"); v.addWidget(lab)
             cb = QComboBox()
@@ -458,63 +599,250 @@ class SettingsDialog(QDialog):
         self.accept()
 
 
+# ------------------------------------------------------------------ main window
+QUANTS = ["Q2_K", "Q3_K_M", "Q4_K_S", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "IQ4_XS", "FP8", "FP16", "BF16", "NVFP4", "MXFP4", "AWQ", "GPTQ"]
+
+
 class Hub(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Engine Hub"); self.setWindowIcon(app_icon()); self.resize(1100, 780)
-        self.ra = ReadAloud(); self.tray_cb = None
-        root = QWidget(); self.setCentralWidget(root)
-        v = QVBoxLayout(root)
-        pic = QLabel(); _lg = QPixmap(asset("logo.png")) if os.path.isfile(asset("logo.png")) else glossy_icon(148); pic.setPixmap(_lg.scaled(146, 146, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        pic.setAlignment(Qt.AlignCenter); v.addWidget(pic)
-        t = GradientLabel("Engine Hub"); t.setObjectName("title"); v.addWidget(t)
-        self.bar = ReadAloudBar(self.ra); v.addWidget(self.bar)
-        self.bar.setVisible(S.get("read_aloud_buttons", True))
-        top = QHBoxLayout(); v.addLayout(top)
-        self.auto_cb = QCheckBox("Auto mode (pick the best engine for me)")
-        self.auto_cb.setChecked(S.get("auto_mode", False)); self.auto_cb.toggled.connect(self.on_auto)
-        self.auto_btn = QPushButton("Ask me the questions"); self.auto_btn.clicked.connect(self.run_auto)
-        top.addWidget(self.auto_cb); top.addWidget(self.auto_btn); top.addStretch()
-        self.opts = QPushButton("Settings"); self.opts.clicked.connect(self.show_settings); top.addWidget(self.opts)
-        body = QHBoxLayout(); v.addLayout(body, 1)
-        self.listw = QListWidget(); self.listw.setMinimumWidth(400); body.addWidget(self.listw)
-        right = QVBoxLayout(); body.addLayout(right, 1)
-        self.view = QTextBrowser(); right.addWidget(self.view, 1)
-        row = QHBoxLayout(); right.addLayout(row)
-        self.use_btn = QPushButton("Use this engine"); self.use_btn.clicked.connect(lambda: self.use_selected())
-        self.open_btn = QPushButton("Open project page"); self.open_btn.clicked.connect(self.open_link)
-        row.addWidget(self.use_btn); row.addWidget(self.open_btn)
-        self.status = QLabel(""); v.addWidget(self.status)
-        self.fill_list(); self.listw.currentRowChanged.connect(self.show_entry)
-        self.apply_tips()
+        self.setWindowTitle("Engine Hub"); self.setWindowIcon(app_icon()); self.resize(1380, 940); self.setMinimumSize(1120, 800)
+        self.ra = ReadAloud(); self.tray_cb = None; self.hw = {}; self._loading = False
+        self.worker = None; self.cur_id = None; self._pick_after_hw = False
+        root = QWidget(); root.setObjectName("root"); self.setCentralWidget(root)
+        v = QVBoxLayout(root); v.setContentsMargins(22, 16, 22, 8); v.setSpacing(12)
+        v.addLayout(self.build_header())
+        v.addLayout(self.build_buttons())
+        body = QHBoxLayout(); body.setSpacing(14); v.addLayout(body, 1)
+        body.addWidget(self.build_left(), 4); body.addWidget(self.build_right(), 7)
+        v.addWidget(self.build_status_bar())
+        self.listw.currentRowChanged.connect(self.show_entry)
+        self.listw.itemDoubleClicked.connect(lambda _it: self.use_selected())
+        self.fill_list()
         for i, e in enumerate(ENGINES):
             if e["id"] == S.get("active"):
                 self.listw.setCurrentRow(i); break
         else:
             self.listw.setCurrentRow(0)
+        self.show_entry(); self.apply_tips(); self.set_auto_label()
+        QTimer.singleShot(200, self.detect_hardware)
+
+    # ---- building blocks
+    def build_header(self):
+        h = QHBoxLayout(); h.setSpacing(18)
+        pic = QLabel(); pm = QPixmap(asset("icon.png")) if os.path.isfile(asset("icon.png")) else glossy_icon(128)
+        pic.setPixmap(pm.scaled(132, 132, Qt.KeepAspectRatio, Qt.SmoothTransformation)); pic.setFixedSize(138, 138)
+        h.addWidget(pic)
+        col = QVBoxLayout(); col.setSpacing(2); col.addStretch()
+        col.addWidget(TitleLabel(54), 0, Qt.AlignLeft)
+        sub = QLabel("Universal Local AI Engine Manager"); sub.setStyleSheet("font-size:19px;color:#dbe8ff"); sub.setWordWrap(True); sub.setMaximumWidth(420)
+        tag = QLabel("The right engine. The best configuration. Automatically."); tag.setStyleSheet(f"font-size:14px;color:{DIM}"); tag.setWordWrap(True); tag.setMaximumWidth(420)
+        col.addWidget(sub); col.addWidget(tag); col.addStretch()
+        h.addLayout(col, 0)
+        h.addWidget(self.build_hw_card(), 1)
+        return h
+
+    def stat_block(self, kind, title, wide=False):
+        w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(8, 2, 8, 2); h.setSpacing(10)
+        ic = QLabel(); ic.setPixmap(hw_icon(kind, 36)); ic.setFixedSize(38, 38); h.addWidget(ic, 0, Qt.AlignTop)
+        col = QVBoxLayout(); col.setSpacing(0)
+        t = QLabel(title); t.setStyleSheet(f"color:{DIM};font-size:12px")
+        val = QLabel("Detecting..."); val.setWordWrap(True); val.setStyleSheet("font-size:14px;font-weight:600")
+        col.addWidget(t); col.addWidget(val); col.addStretch(); h.addLayout(col, 1)
+        return w, val
+
+    def build_hw_card(self):
+        card = QFrame(); card.setObjectName("card"); card.setMinimumWidth(700)
+        v = QVBoxLayout(card); v.setContentsMargins(16, 12, 16, 12); v.setSpacing(8)
+        top = QHBoxLayout()
+        self.dot = QLabel("●"); self.dot.setStyleSheet(f"color:{GREEN};font-size:16px")
+        self.auto_state = QLabel("AUTO MODE: OFF"); self.auto_state.setStyleSheet(f"color:{GREEN};font-size:16px;font-weight:700")
+        self.opt_btn = QPushButton("✦  Optimize for My System"); self.opt_btn.setObjectName("primary")
+        self.opt_btn.clicked.connect(self.optimize)
+        top.addWidget(self.dot); top.addWidget(self.auto_state); top.addStretch(); top.addWidget(self.opt_btn)
+        v.addLayout(top)
+        row = QHBoxLayout(); row.setSpacing(0)
+        w1, self.gpu_val = self.stat_block("gpu", "GPUs")
+        w2, self.vram_val = self.stat_block("vram", "Total VRAM")
+        w3, self.cpu_val = self.stat_block("cpu", "CPU")
+        w4, self.os_val = self.stat_block("os", "OS / Runtime")
+        for i, (w, st) in enumerate(((w1, 5), (w2, 2), (w3, 3), (w4, 3))):
+            if i:
+                sep = QFrame(); sep.setFrameShape(QFrame.VLine); sep.setStyleSheet(f"color:{LINE}"); row.addWidget(sep)
+            row.addWidget(w, st)
+        v.addLayout(row)
+        return card
+
+    def build_buttons(self):
+        r = QHBoxLayout(); r.setSpacing(12)
+        self.auto_btn = QPushButton("✦  Auto Mode (Pick Best Engine)"); self.auto_btn.setCheckable(True)
+        self.auto_btn.setChecked(S.get("auto_mode", False)); self.auto_btn.toggled.connect(self.on_auto)
+        self.ask_btn = QPushButton("?  Ask Me the Questions"); self.ask_btn.clicked.connect(self.run_auto)
+        self.opts = QPushButton("⚙  Settings"); self.opts.clicked.connect(self.show_settings)
+        for b in (self.auto_btn, self.ask_btn, self.opts):
+            b.setMinimumHeight(46)
+        r.addWidget(self.auto_btn); r.addWidget(self.ask_btn); r.addStretch(); r.addWidget(self.opts)
+        return r
+
+    def build_left(self):
+        card = QFrame(); card.setObjectName("card"); card.setMinimumWidth(380)
+        v = QVBoxLayout(card); v.setContentsMargins(14, 12, 14, 12); v.setSpacing(8)
+        top = QHBoxLayout()
+        t = QLabel("Available Engines"); t.setStyleSheet("font-size:18px;font-weight:600")
+        self.info_lab = QLabel("ⓘ"); self.info_lab.setStyleSheet(f"color:{DIM};font-size:18px")
+        top.addWidget(t); top.addStretch(); top.addWidget(self.info_lab)
+        v.addLayout(top)
+        self.listw = QListWidget(); v.addWidget(self.listw, 1)
+        tip = QFrame(); tip.setObjectName("tip"); th = QHBoxLayout(tip); th.setContentsMargins(12, 10, 12, 10)
+        bulb = QLabel("✦"); bulb.setStyleSheet("color:#ffd45c;font-size:22px"); th.addWidget(bulb, 0, Qt.AlignTop)
+        tx = QLabel(f"<span style='color:{ACCENT}'>Auto Mode analyzes</span> your model, hardware, VRAM and runtime "
+                    "to select the best engine, context window and configuration automatically.")
+        tx.setWordWrap(True); th.addWidget(tx, 1)
+        v.addWidget(tip)
+        return card
+
+    def cell(self, kind, label, widget):
+        f = QFrame(); f.setObjectName("cell"); f.setMinimumHeight(48); h = QHBoxLayout(f); h.setContentsMargins(10, 6, 10, 6); h.setSpacing(8)
+        ic = QLabel(); ic.setPixmap(hw_icon(kind, 24, "#7fb4ff")); ic.setFixedWidth(26)
+        lb = QLabel(label); lb.setFixedWidth(142)
+        h.addWidget(ic); h.addWidget(lb); h.addWidget(widget, 1)
+        return f
+
+    def combo(self, items):
+        cb = QComboBox(); cb.setMinimumHeight(32)
+        for text, data in items:
+            cb.addItem(text, data)
+        cb.currentIndexChanged.connect(self.on_cfg_changed)
+        return cb
+
+    def toggle_card(self, title, kind):
+        f = QFrame(); f.setObjectName("toggle"); h = QHBoxLayout(f); h.setContentsMargins(14, 10, 14, 10); h.setSpacing(12)
+        ic = QLabel(); ic.setPixmap(hw_icon(kind, 40, "#b99bff")); h.addWidget(ic)
+        col = QVBoxLayout(); col.setSpacing(0)
+        t = QLabel(title); t.setStyleSheet("font-size:15px;font-weight:600")
+        sub = QLabel("Detecting hardware..."); sub.setStyleSheet(f"color:{DIM};font-size:12px"); sub.setWordWrap(True)
+        col.addWidget(t); col.addWidget(sub); h.addLayout(col, 1)
+        sw = Switch(); h.addWidget(sw)
+        return f, sw, sub
+
+    def build_right(self):
+        card = QFrame(); card.setObjectName("card")
+        v = QVBoxLayout(card); v.setContentsMargins(16, 12, 16, 12); v.setSpacing(8)
+        head = QHBoxLayout(); head.setSpacing(10)
+        self.name_lab = QLabel(""); self.name_lab.setStyleSheet("font-size:24px;font-weight:700")
+        self.pill = QLabel(""); self.pill.setStyleSheet(f"color:{GREEN};background:#0f3a28;border-radius:10px;padding:3px 12px")
+        self.use_btn = QPushButton("Use this engine"); self.use_btn.setObjectName("primary"); self.use_btn.clicked.connect(lambda: self.use_selected())
+        self.open_btn = QPushButton("Project page"); self.open_btn.clicked.connect(self.open_link)
+        head.addWidget(self.name_lab); head.addWidget(self.pill); head.addStretch(); head.addWidget(self.use_btn); head.addWidget(self.open_btn)
+        v.addLayout(head)
+        self.short_lab = QLabel(""); self.short_lab.setWordWrap(True); self.short_lab.setStyleSheet(f"color:{DIM};font-size:14px")
+        v.addWidget(self.short_lab)
+        self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
+
+        # tab 1: configuration
+        self.cfg_tab = QWidget(); cv = QVBoxLayout(self.cfg_tab); cv.setContentsMargins(0, 8, 0, 0); cv.setSpacing(10)
+        grid = QGridLayout(); grid.setHorizontalSpacing(10); grid.setVerticalSpacing(8); cv.addLayout(grid)
+        self.eng_lab = QLabel(""); self.eng_lab.setStyleSheet("font-weight:600")
+        mw = QWidget(); mh = QHBoxLayout(mw); mh.setContentsMargins(0, 0, 0, 0); mh.setSpacing(6)
+        self.model_edit = QLineEdit(); self.model_edit.setMinimumHeight(32); self.model_edit.setPlaceholderText("Pick a model file or folder")
+        self.model_edit.editingFinished.connect(self.on_cfg_changed)
+        bf = QPushButton("File"); bf.setObjectName("small"); bf.clicked.connect(self.pick_file)
+        bd = QPushButton("Folder"); bd.setObjectName("small"); bd.clicked.connect(self.pick_folder)
+        mh.addWidget(self.model_edit, 1); mh.addWidget(bf); mh.addWidget(bd)
+        self.quant_cb = self.combo([("Auto", "auto")] + [(q, q) for q in QUANTS])
+        self.mtp_cb = self.combo([("Auto", "auto"), ("On", "on"), ("Off", "off")])
+        self.ctx_cb = self.combo([("Auto", "auto")] + [(fmt_ctx(k), k) for k in sysinfo.CONTEXT_STEPS])
+        self.layers_cb = self.combo([("Auto", "auto"), ("All on GPU", "all"), ("Partly on GPU", "part"), ("CPU only", "cpu")])
+        self.batch_cb = self.combo([("Auto", "auto")] + [(str(b), b) for b in (128, 256, 512, 1024, 2048, 4096)])
+        self.threads_cb = self.combo([("Auto", "auto")] + [(str(t), t) for t in (4, 8, 12, 16, 24, 32)])
+        grid.addWidget(self.cell("cpu", "Engine", self.eng_lab), 0, 0, 1, 2)
+        grid.addWidget(self.cell("box", "Model", mw), 1, 0, 1, 2)
+        grid.addWidget(self.cell("vram", "Quantization", self.quant_cb), 2, 0)
+        grid.addWidget(self.cell("gauge", "Context Window", self.ctx_cb), 2, 1)
+        grid.addWidget(self.cell("gpu", "GPU Layers", self.layers_cb), 3, 0)
+        grid.addWidget(self.cell("layers", "Batch Size", self.batch_cb), 3, 1)
+        grid.addWidget(self.cell("cpu", "MTP", self.mtp_cb), 4, 0)
+        grid.addWidget(self.cell("ram", "Threads / Workers", self.threads_cb), 4, 1)
+        trow = QHBoxLayout(); trow.setSpacing(12); cv.addLayout(trow)
+        tf, self.tp_sw, self.tp_lab = self.toggle_card("Tensor Parallelism", "gpu")
+        pf, self.pp_sw, self.pp_lab = self.toggle_card("Pipeline Parallelism", "layers")
+        self.tp_sw.toggled.connect(lambda on: self.on_parallel("tp", on))
+        self.pp_sw.toggled.connect(lambda on: self.on_parallel("pp", on))
+        trow.addWidget(tf); trow.addWidget(pf)
+        note = QLabel("Your choices are recorded for the engine launcher. The Windows GPU-linking tool is planned, "
+                      "so these switches do not link the cards yet.")
+        note.setWordWrap(True); note.setStyleSheet(f"color:{DIM};font-size:12px"); cv.addWidget(note)
+        cv.addStretch()
+        self.tabs.addTab(self.cfg_tab, "Configuration")
+
+        # tab 2: explanation with the Read aloud bar
+        ex = QWidget(); ev = QVBoxLayout(ex); ev.setContentsMargins(0, 6, 0, 0)
+        self.bar = ReadAloudBar(self.ra); self.bar.setVisible(S.get("read_aloud_buttons", True)); ev.addWidget(self.bar)
+        self.view = QTextBrowser(); ev.addWidget(self.view, 1)
+        self.tabs.addTab(ex, "About this engine")
+
+        # bottom strip
+        strip = QFrame(); strip.setObjectName("cell"); sh = QHBoxLayout(strip); sh.setContentsMargins(12, 8, 12, 8); sh.setSpacing(0)
+        vw = QWidget(); vl = QVBoxLayout(vw); vl.setContentsMargins(6, 0, 12, 0); vl.setSpacing(2)
+        t1 = QLabel("VRAM (free now)"); t1.setStyleSheet(f"color:{DIM};font-size:12px")
+        self.s_vram = QLabel("..."); self.s_vram.setStyleSheet("font-size:15px;font-weight:600")
+        self.vbar = QProgressBar(); self.vbar.setRange(0, 1000); self.vbar.setTextVisible(False); self.vbar.setFixedHeight(8)
+        vl.addWidget(t1); vl.addWidget(self.s_vram); vl.addWidget(self.vbar)
+        sh.addWidget(vw, 3)
+        self.s_ram = self.strip_cell(sh, "ram", "System RAM")
+        self.s_disk = self.strip_cell(sh, "disk", "Engine storage")
+        self.s_speed = self.strip_cell(sh, "gauge", "Estimated speed")
+        self.s_speed.setText("Measured after first run")
+        v.addWidget(strip)
+        return card
+
+    def strip_cell(self, row, kind, title):
+        sep = QFrame(); sep.setFrameShape(QFrame.VLine); sep.setStyleSheet(f"color:{LINE}"); row.addWidget(sep)
+        w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(12, 0, 8, 0); h.setSpacing(8)
+        ic = QLabel(); ic.setPixmap(hw_icon(kind, 28)); h.addWidget(ic)
+        col = QVBoxLayout(); col.setSpacing(0)
+        t = QLabel(title); t.setStyleSheet(f"color:{DIM};font-size:12px")
+        val = QLabel("..."); val.setWordWrap(True); val.setStyleSheet("font-size:14px;font-weight:600")
+        col.addWidget(t); col.addWidget(val); h.addLayout(col, 1)
+        row.addWidget(w, 3)
+        return val
+
+    def build_status_bar(self):
+        bar = QFrame(); bar.setObjectName("bar"); h = QHBoxLayout(bar); h.setContentsMargins(4, 6, 4, 2); h.setSpacing(14)
+        d = QLabel("●"); d.setStyleSheet(f"color:{GREEN};font-size:14px")
+        rd = QLabel("Ready"); rd.setStyleSheet(f"color:{GREEN};font-weight:600")
+        self.opt_lab = QLabel(""); self.opt_lab.setStyleSheet(f"color:{DIM}")
+        self.status = QLabel(""); self.status.setStyleSheet(f"color:{DIM}")
+        h.addWidget(d); h.addWidget(rd); h.addWidget(self.opt_lab); h.addStretch(); h.addWidget(self.status)
+        self.set_opt_label()
+        return bar
+
+    # ---- engine list
+    def make_row(self, e):
+        w = QWidget(); w.setAttribute(Qt.WA_TranslucentBackground)
+        lay = QHBoxLayout(w); lay.setContentsMargins(10, 2, 10, 2); lay.setSpacing(10)
+        info = e["runs"] == "info"
+        active = (e["id"] == S.get("active")) and not info
+        radio = QLabel("◉" if active else ("○" if not info else "·"))
+        radio.setStyleSheet(f"color:{ACCENT if active else DIM};font-size:18px")
+        name = QLabel(e["name"]); name.setStyleSheet(f"color:{DIM if info else TEXT};font-size:15px")
+        lay.addWidget(radio); lay.addWidget(name)
+        if e["id"] == S.get("recommended", "strata") and not info:
+            rec = QLabel("Recommended ✓"); rec.setStyleSheet(f"color:{GREEN};font-size:13px"); lay.addWidget(rec)
+        lay.addStretch()
+        st = engine_state(e)
+        good = st in ("installed", "downloaded", "set up in WSL")
+        sl = QLabel(st); sl.setStyleSheet(f"color:{GREEN if good else DIM};font-size:13px"); lay.addWidget(sl)
+        return w
 
     def fill_list(self):
-        cur = self.listw.currentRow()
+        cur = self.listw.currentRow(); sb = self.listw.verticalScrollBar().value()
         self.listw.blockSignals(True); self.listw.clear()
         for e in ENGINES:
-            sel = (e["id"] == S.get("active")) and e["runs"] != "info"
-            mark = "\u25c9" if sel else ("\u25cb" if e["runs"] != "info" else "\u00b7")
-            it = QListWidgetItem(f"{mark}  {e['name']}   ({engine_state(e)})")
-            if e["runs"] == "info":
-                it.setForeground(QColor(DIM))
-            self.listw.addItem(it)
+            it = QListWidgetItem(); it.setSizeHint(QSize(0, 42)); self.listw.addItem(it)
+            self.listw.setItemWidget(it, self.make_row(e))
         self.listw.setCurrentRow(cur); self.listw.blockSignals(False)
-
-    def apply_tips(self):
-        on = S.get("tooltips", True)
-        tips = {self.auto_cb: "When on, the Hub picks the engine from your answers and shows why.",
-                self.auto_btn: "Answer four short questions. The Hub shows its choice and its reasons.",
-                self.opts: "Read aloud, tooltips, logs and start at sign-in.",
-                self.use_btn: "Make this the active engine. Other running engines are not stopped.",
-                self.open_btn: "Open the project page in your browser.",
-                self.listw: "\u25c9 is the active engine. Grey dots are read-only entries."}
-        for w, tx in tips.items():
-            w.setToolTip(tx if on else "")
+        self.listw.verticalScrollBar().setValue(sb)
 
     def current(self):
         r = self.listw.currentRow()
@@ -524,15 +852,188 @@ class Hub(QMainWindow):
         e = self.current()
         if not e:
             return
+        self.cur_id = e["id"]
+        st = engine_state(e)
+        self.name_lab.setText(e["name"]); self.short_lab.setText(e["short"])
+        good = st in ("installed", "downloaded", "set up in WSL")
+        self.pill.setText(st.capitalize())
+        self.pill.setStyleSheet(f"color:{GREEN if good else DIM};background:{'#0f3a28' if good else '#1b2740'};border-radius:10px;padding:3px 12px")
+        self.eng_lab.setText(f"{e['name']}  ({st})")
         self.view.setHtml(section_html(e)); self.ra.load(section_text(e))
-        self.use_btn.setEnabled(e["runs"] != "info")
-        self.open_btn.setEnabled(bool(e.get("link")))
+        self.use_btn.setEnabled(e["runs"] != "info"); self.open_btn.setEnabled(bool(e.get("link")))
+        self.cfg_tab.setEnabled(e["runs"] != "info")
+        self.load_cfg(e["id"])
+
+    # ---- configuration
+    def cfg_of(self, eid):
+        return S.setdefault("config", {}).setdefault(eid, {})
+
+    def set_combo(self, cb, value):
+        i = cb.findData(value)
+        cb.setCurrentIndex(i if i >= 0 else 0)
+
+    def load_cfg(self, eid):
+        cfg = S.get("config", {}).get(eid, {})
+        self._loading = True
+        self.model_edit.setText(cfg.get("model", ""))
+        self.set_combo(self.quant_cb, cfg.get("quant", "auto")); self.set_combo(self.mtp_cb, cfg.get("mtp", "auto"))
+        self.set_combo(self.ctx_cb, cfg.get("ctx", "auto")); self.set_combo(self.layers_cb, cfg.get("layers", "auto"))
+        self.set_combo(self.batch_cb, cfg.get("batch", "auto")); self.set_combo(self.threads_cb, cfg.get("threads", "auto"))
+        self._loading = False
+        self.refresh_auto()
+
+    def on_cfg_changed(self, *_):
+        if self._loading or not self.cur_id:
+            return
+        cfg = self.cfg_of(self.cur_id)
+        cfg.update({"model": self.model_edit.text().strip(), "quant": self.quant_cb.currentData(),
+                    "mtp": self.mtp_cb.currentData(), "ctx": self.ctx_cb.currentData(),
+                    "layers": self.layers_cb.currentData(), "batch": self.batch_cb.currentData(),
+                    "threads": self.threads_cb.currentData()})
+        save_settings(S); self.refresh_auto()
+
+    def pick_file(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Pick a model file", self.model_edit.text() or "", "Models (*.gguf *.safetensors *.onnx *.bin *.pt);;All files (*)")
+        if f:
+            self.model_edit.setText(os.path.normpath(f)); self.on_cfg_changed()
+
+    def pick_folder(self):
+        d = QFileDialog.getExistingDirectory(self, "Pick a model folder", self.model_edit.text() or "")
+        if d:
+            self.model_edit.setText(os.path.normpath(d)); self.on_cfg_changed()
+
+    def auto_for(self, model_path):
+        """Automatic values from the detected hardware and the chosen model (rule-of-thumb estimates)."""
+        info = self.hw or {}
+        path = (model_path or "").strip()
+        name = os.path.basename(path.rstrip("\\/")) if path else ""
+        gb = sysinfo.model_size_gb(path) if path and os.path.exists(path) else 0.0
+        vt = info.get("vram_total") or 0
+        if not info.get("gpus"):
+            layers = "cpu"
+        elif gb and gb > vt * 0.9:
+            layers = "part"
+        else:
+            layers = "all"
+        return {"ctx": sysinfo.auto_context_k(info, gb), "batch": sysinfo.auto_batch(info),
+                "threads": sysinfo.auto_threads(info), "quant": sysinfo.guess_quant(name),
+                "mtp": sysinfo.auto_mtp(name), "layers": layers, "model_gb": gb}
+
+    LAYER_TEXT = {"all": "All on GPU", "part": "Partly on GPU", "cpu": "CPU only"}
+
+    def refresh_auto(self):
+        a = self.auto_for(self.model_edit.text())
+        self.quant_cb.setItemText(0, f"Auto ({a['quant']})" if a["quant"] else "Auto (read from the file)")
+        self.mtp_cb.setItemText(0, "Auto (On)" if a["mtp"] else "Auto (Off)")
+        self.ctx_cb.setItemText(0, f"Auto ({fmt_ctx(a['ctx'])})")
+        self.layers_cb.setItemText(0, f"Auto ({self.LAYER_TEXT[a['layers']]})")
+        self.batch_cb.setItemText(0, f"Auto ({a['batch']})")
+        self.threads_cb.setItemText(0, f"Auto ({a['threads']})")
+        self.update_parallel()
+
+    def parallel_suggestion(self):
+        g = self.hw.get("gpus") or []
+        n = len(g); same = n >= 2 and len({round(x["total_gb"]) for x in g}) == 1
+        return n, same, (n >= 2 and same), (n >= 2 and not same)
+
+    def update_parallel(self):
+        if not self.hw:
+            return
+        cfg = S.get("config", {}).get(self.cur_id or "", {})
+        n, same, s_tp, s_pp = self.parallel_suggestion()
+        for sw, lab, key, sug in ((self.tp_sw, self.tp_lab, "tp", s_tp), (self.pp_sw, self.pp_lab, "pp", s_pp)):
+            val = cfg.get(key)
+            self._loading = True
+            sw.setEnabled(n >= 2); sw.setChecked(bool(sug if val is None else val) if n >= 2 else False)
+            self._loading = False
+            if n < 2:
+                lab.setText("Needs 2 or more graphics cards")
+            elif val is None:
+                lab.setText("Auto (suggested: " + ("On" if sug else "Off") + (", cards differ in size" if key == "tp" and not same else "") + ")")
+            else:
+                lab.setText("Set by you: " + ("On" if val else "Off"))
+
+    def on_parallel(self, key, on):
+        if self._loading or not self.cur_id:
+            return
+        self.cfg_of(self.cur_id)[key] = bool(on); save_settings(S); self.update_parallel()
+
+    def resolved_cfg(self, eid):
+        """The final numbers for an engine after Auto is worked out."""
+        cfg = S.get("config", {}).get(eid, {})
+        a = self.auto_for(cfg.get("model", ""))
+        n, same, s_tp, s_pp = self.parallel_suggestion()
+
+        def pick(key, auto):
+            v = cfg.get(key, "auto")
+            return auto if v == "auto" else v
+        mtp = cfg.get("mtp", "auto")
+        return {"model": cfg.get("model", ""),
+                "quantization": pick("quant", a["quant"] or "from file"),
+                "mtp": a["mtp"] if mtp == "auto" else (mtp == "on"),
+                "context_k_tokens": pick("ctx", a["ctx"]),
+                "gpu_layers": pick("layers", a["layers"]),
+                "batch_size": pick("batch", a["batch"]),
+                "threads": pick("threads", a["threads"]),
+                "tensor_parallel": cfg["tp"] if "tp" in cfg and cfg["tp"] is not None else s_tp,
+                "pipeline_parallel": cfg["pp"] if "pp" in cfg and cfg["pp"] is not None else s_pp}
+
+    # ---- hardware
+    def detect_hardware(self):
+        if self.worker and self.worker.isRunning():
+            return
+        self.worker = HwWorker(); self.worker.done.connect(self.on_hw); self.worker.start()
+
+    def on_hw(self, info):
+        self.hw = info or {}
+        h = self.hw
+        if not h:
+            for lab in (self.gpu_val, self.vram_val, self.cpu_val, self.os_val):
+                lab.setText("Not detected")
+            return
+        self.gpu_val.setText(sysinfo.gpu_summary(h))
+        self.vram_val.setText(f"{h['vram_total']:.1f} GB" if h.get("vram_total") else "None found")
+        self.cpu_val.setText(f"{h['cpu']} ({h['cores']} cores)")
+        self.os_val.setText(h["os"] + (" (WSL ready)" if h.get("wsl") else ""))
+        tot = h.get("vram_total") or 0; fr = h.get("vram_free") or 0
+        self.s_vram.setText(f"{fr:.1f} GB free of {tot:.1f} GB")
+        self.vbar.setValue(int(1000 * fr / tot) if tot else 0)
+        self.s_ram.setText(f"{h['ram_gb']:.0f} GB" + (f" at {h['ram_speed']} MT/s" if h.get("ram_speed") else ""))
+        st = h.get("storage") or {}
+        self.s_disk.setText(f"{st.get('free_gb', 0):.0f} GB free on {st.get('drive', '')}")
+        self.refresh_auto()
+        log.info("hardware: %s | VRAM %.1f GB | %s | RAM %s GB", sysinfo.gpu_summary(h), tot, h.get("cpu"), h.get("ram_gb"))
+        if self._pick_after_hw:
+            self._pick_after_hw = False; self.pick_best()
+
+    # ---- tips, active engine, links
+    def apply_tips(self):
+        on = S.get("tooltips", True)
+        tips = {self.auto_btn: "When on, the Hub picks the engine for your model and hardware and shows why.",
+                self.ask_btn: "Answer four short questions. Answers the Hub can read from your PC are filled in.",
+                self.opts: "Read aloud, tooltips, logs and start at sign-in.",
+                self.opt_btn: "Read the hardware again and set this engine back to Auto values.",
+                self.use_btn: "Make this the active engine. Other running engines are not stopped.",
+                self.open_btn: "Open the project page in your browser.",
+                self.listw: "Click to read about an engine. Double-click to make it the active engine.",
+                self.info_lab: "The dot marks the active engine. Grey entries are information only.",
+                self.model_edit: "The model file or folder. The Hub reads its size and name to work out the Auto values.",
+                self.mtp_cb: "MTP (multi-token prediction) is an extra output head some models ship for faster answers. "
+                             "The Hub records your choice; the engine decides whether it can use it.",
+                self.ctx_cb: "How much text the model can hold at once. Auto is a rule-of-thumb estimate from video memory.",
+                self.layers_cb: "How much of the model sits on the graphics cards instead of system memory.",
+                self.tp_sw: "Splits each layer across several cards at once. Best with identical cards.",
+                self.pp_sw: "Puts different layers on different cards. Works with cards of different sizes.",
+                self.info_lab: "The dot marks the active engine."}
+        for w, tx in tips.items():
+            w.setToolTip(tx if on else "")
 
     def use_selected(self, eid=None, auto=False):
         e = BY_ID[eid] if isinstance(eid, str) else self.current()
         if not e or e["runs"] == "info":
             return
-        S["active"] = e["id"]; save_settings(S); write_active(e["id"], auto)
+        S["active"] = e["id"]; save_settings(S)
+        write_active(e["id"], auto, self.resolved_cfg(e["id"]), self.hw)
         log.info("active engine set to %s (auto=%s)", e["id"], auto)
         self.fill_list(); self.status.setText(f"Active engine: {e['name']}  ({engine_state(e)})")
         if self.tray_cb:
@@ -543,21 +1044,66 @@ class Hub(QMainWindow):
         if e and e.get("link"):
             os.startfile(e["link"])
 
+    # ---- auto mode
+    def set_auto_label(self):
+        on = S.get("auto_mode", False)
+        self.auto_state.setText("AUTO MODE: ON" if on else "AUTO MODE: OFF")
+        self.auto_state.setStyleSheet(f"color:{GREEN if on else DIM};font-size:16px;font-weight:700")
+        self.dot.setStyleSheet(f"color:{GREEN if on else DIM};font-size:16px")
+
+    def set_opt_label(self):
+        t = S.get("last_optimized") or "not yet"
+        self.opt_lab.setText(f"Last optimized: {t}")
+
     def on_auto(self, on):
-        S["auto_mode"] = on; save_settings(S)
+        S["auto_mode"] = bool(on); save_settings(S); self.set_auto_label()
         if on:
-            self.run_auto()
+            self.pick_best()
+
+    def derive_answers(self):
+        """Answers to the four questions, read from the PC where possible, otherwise the last answers."""
+        a = {"format": "gguf", "fit": "part", "job": "chat", "gpu": "nvidia"}
+        a.update(S.get("last_answers") or {})
+        h = self.hw or {}
+        if h:
+            a["gpu"] = "nvidia" if h.get("gpus") else ("other" if h.get("other_gpus") else "cpu")
+            if not h.get("gpus"):
+                a["fit"] = "none"
+        cfg = S.get("config", {}).get(self.cur_id or "", {})
+        path = (cfg.get("model") or "").strip()
+        if path and os.path.exists(path):
+            low = path.lower()
+            if os.path.isfile(path):
+                a["format"] = "onnx" if low.endswith(".onnx") else "gguf"
+            elif any(f.lower().endswith(".gguf") for f in os.listdir(path)):
+                a["format"] = "gguf"
+            else:
+                a["format"] = "hf"
+            gb = sysinfo.model_size_gb(path); vt = (h.get("vram_total") or 0)
+            if h.get("gpus") and gb:
+                a["fit"] = "fits" if gb <= vt * 0.9 else ("part" if gb <= vt * 2.5 else "huge")
+        return a
+
+    def pick_best(self):
+        self.apply_answers(self.derive_answers())
 
     def run_auto(self):
-        dlg = AutoDialog(self)
+        dlg = AutoDialog(self, self.derive_answers())
         if not dlg.exec():
             return
-        a = dlg.answers; S["last_answers"] = a; save_settings(S)
+        self.apply_answers(dlg.answers)
+
+    def apply_answers(self, a):
+        S["last_answers"] = a; save_settings(S)
         res = choose_engine(a)
         if not res:
             QMessageBox.information(self, "Auto mode", "No engine fits those answers."); return
         best = res[0][1]
-        self.use_selected(best, auto=True)
+        S["recommended"] = best; S["last_optimized"] = datetime.datetime.now().strftime("%b %d, %I:%M %p")
+        self.use_selected(best, auto=True); self.set_opt_label()
+        for i, e in enumerate(ENGINES):
+            if e["id"] == best:
+                self.listw.setCurrentRow(i); break
         log.info("auto answers %s -> %s", a, best)
         txt = ["<h2>Auto mode answers</h2>"]
         for key, q, opts in QUESTIONS:
@@ -571,6 +1117,14 @@ class Hub(QMainWindow):
         txt.append("</ul>")
         html = "".join(txt)
         self.view.setHtml(html); self.ra.load(re.sub(r"<[^>]+>", ". ", html))
+        self.tabs.setCurrentIndex(1)
+
+    def optimize(self):
+        if self.cur_id:
+            S.get("config", {}).pop(self.cur_id, None)
+        S["last_optimized"] = datetime.datetime.now().strftime("%b %d, %I:%M %p"); save_settings(S); self.set_opt_label()
+        self.load_cfg(self.cur_id) if self.cur_id else None
+        self._pick_after_hw = bool(S.get("auto_mode")); self.detect_hardware()
 
     def show_settings(self):
         if SettingsDialog(self).exec():
@@ -618,7 +1172,7 @@ def main():
         win.show()
     if "--shot" in sys.argv:
         out = sys.argv[sys.argv.index("--shot") + 1]
-        QTimer.singleShot(1500, lambda: (win.grab().save(out), app.quit()))
+        QTimer.singleShot(12000, lambda: (win.grab().save(out), app.quit()))
     sys.exit(app.exec())
 
 

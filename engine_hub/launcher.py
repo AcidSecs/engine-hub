@@ -141,8 +141,8 @@ def wait_ready(st, timeout=120):
 def speed_test(st, n_predict=64):
     """Ask the running server for a short answer and read its own timings.
     Returns {'tok_s', 'latency_ms'} or raises."""
-    body = json.dumps({"prompt": "Write one short sentence about the sea.", "n_predict": n_predict,
-                       "temperature": 0.2}).encode()
+    body = json.dumps({"prompt": "Write a short paragraph about the sea, the waves and the wind.", "n_predict": n_predict,
+                       "temperature": 0.2, "ignore_eos": True}).encode()
     req = urllib.request.Request(st["url"] + "/completion", data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=300) as r:
         d = json.loads(r.read().decode())

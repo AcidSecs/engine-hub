@@ -69,7 +69,7 @@ class RunWorker(QThread):
 class Hub(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Engine Hub"); self.setWindowIcon(app_icon()); self.resize(1400, 980); self.setMinimumSize(1120, 800)
+        self.setWindowTitle("Engine Hub"); self.setWindowIcon(app_icon()); self.setMinimumSize(820, 560); self.fit_to_screen()
         self.ra = ReadAloud(); self.tray_cb = None; self.hw = {}; self._loading = False
         self.worker = None; self.live = None; self.runner = None; self.cur_id = None; self._pick_after_hw = False
         self._explain_html = ""; self._why = ""; self._scores = {}; self._mem_base = 0.0; self.vis = []
@@ -81,6 +81,11 @@ class Hub(QMainWindow):
             QTimer.singleShot(1500, self.welcome)
 
     # ------------------------------------------------------------------ menu bar
+    def fit_to_screen(self):
+        scr = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
+        w, h = (min(1400, scr.width() - 40), min(1020, scr.height() - 60)) if scr else (1400, 980)
+        self.resize(max(w, 1000), max(h, 680))
+
     def act(self, menu, text, fn, shortcut=None, checkable=False, checked=False):
         a = QAction(text, self); a.setCheckable(checkable)
         if checkable:
@@ -145,7 +150,9 @@ class Hub(QMainWindow):
     # ------------------------------------------------------------------ building the window
     def build_ui(self):
         z = S.get("zoom", 100) / 100.0
-        root = QWidget(); root.setObjectName("root"); self.setCentralWidget(root)
+        root = QWidget(); root.setObjectName("root")
+        page = QScrollArea(); page.setObjectName("page"); page.setWidgetResizable(True); page.setFrameShape(QFrame.NoFrame)
+        page.setWidget(root); self.setCentralWidget(page)       # small windows scroll instead of squeezing the contents
         v = QVBoxLayout(root); v.setContentsMargins(22, 10, 22, 8); v.setSpacing(10)
         v.addLayout(self.build_header(z))
         v.addLayout(self.build_buttons())
@@ -224,7 +231,7 @@ class Hub(QMainWindow):
         self.z_out = QPushButton("A−"); self.z_out.setObjectName("zoom"); self.z_out.clicked.connect(lambda: self.set_zoom(S.get("zoom", 100) - 10))
         self.z_in = QPushButton("A+"); self.z_in.setObjectName("zoom"); self.z_in.clicked.connect(lambda: self.set_zoom(S.get("zoom", 100) + 10))
         self.z_box = QSpinBox(); self.z_box.setRange(70, 200); self.z_box.setSingleStep(10); self.z_box.setSuffix(" %")
-        self.z_box.setValue(int(S.get("zoom", 100))); self.z_box.setFixedWidth(84); self.z_box.setAlignment(Qt.AlignCenter)
+        self.z_box.setValue(int(S.get("zoom", 100))); self.z_box.setFixedWidth(104); self.z_box.setAlignment(Qt.AlignCenter)
         self.z_box.editingFinished.connect(lambda: self.set_zoom(self.z_box.value()))
         for b in (self.auto_btn, self.ask_btn, self.opts, self.z_out, self.z_in):
             b.setMinimumHeight(46)
@@ -241,7 +248,7 @@ class Hub(QMainWindow):
         self.info_lab = QLabel("ⓘ"); self.info_lab.setStyleSheet(f"color:{C.DIM};font-size:18px")
         top.addWidget(t); top.addStretch(); top.addWidget(self.info_lab)
         v.addLayout(top)
-        self.listw = QListWidget(); v.addWidget(self.listw, 1)
+        self.listw = QListWidget(); self.listw.setMinimumHeight(220); v.addWidget(self.listw, 1)
         tip = QFrame(); tip.setObjectName("tip"); th = QHBoxLayout(tip); th.setContentsMargins(12, 10, 12, 10)
         bulb = QLabel("✦"); bulb.setStyleSheet("color:#ffd45c;font-size:22px"); th.addWidget(bulb, 0, Qt.AlignTop)
         tx = QLabel(f"<span style='color:{C.ACCENT}'>Auto Mode analyzes</span> your model, hardware, VRAM and runtime "
@@ -251,7 +258,7 @@ class Hub(QMainWindow):
         return card
 
     def cell(self, kind, label, widget, hint=""):
-        f = QFrame(); f.setObjectName("cell"); f.setMinimumHeight(48)
+        f = QFrame(); f.setObjectName("cell")
         outer = QVBoxLayout(f); outer.setContentsMargins(10, 6, 10, 6); outer.setSpacing(2)
         h = QHBoxLayout(); h.setSpacing(8); outer.addLayout(h)
         ic = QLabel(); ic.setPixmap(hw_icon(kind, 24, C.ACCENT)); ic.setFixedWidth(26)
@@ -294,7 +301,7 @@ class Hub(QMainWindow):
         v.addLayout(head)
         self.short_lab = QLabel(""); self.short_lab.setWordWrap(True); self.short_lab.setStyleSheet(f"color:{C.DIM};font-size:14px")
         v.addWidget(self.short_lab)
-        self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
+        self.tabs = QTabWidget(); self.tabs.setMinimumHeight(int(340 * S.get("zoom", 100) / 100.0)); v.addWidget(self.tabs, 1)
 
         # ---- configuration
         self.cfg_tab = QWidget(); cv = QVBoxLayout(self.cfg_tab); cv.setContentsMargins(0, 8, 0, 0); cv.setSpacing(8)
@@ -340,7 +347,10 @@ class Hub(QMainWindow):
         self.adv_btn.setChecked(bool(S.get("adv_open", False))); self.on_adv(self.adv_btn.isChecked())
         self.adv_btn.toggled.connect(self.on_adv)
         cv.addStretch()
-        self.tabs.addTab(self.cfg_tab, "Configuration")
+        cfg_scroll = QScrollArea(); cfg_scroll.setWidgetResizable(True); cfg_scroll.setFrameShape(QFrame.NoFrame)
+        cfg_scroll.setStyleSheet("QScrollArea{background:transparent;border:none}"); cfg_scroll.viewport().setAutoFillBackground(False)
+        self.cfg_tab.setAutoFillBackground(False); cfg_scroll.setWidget(self.cfg_tab)
+        self.tabs.addTab(cfg_scroll, "Configuration")
 
         # ---- memory plan
         pt = QWidget(); pv = QVBoxLayout(pt); pv.setContentsMargins(0, 8, 0, 0); pv.setSpacing(8)
@@ -1287,3 +1297,4 @@ def main():
         out = sys.argv[sys.argv.index("--shot") + 1]
         QTimer.singleShot(12000, lambda: (win.grab().save(out), app.quit()))
     sys.exit(app.exec())
+

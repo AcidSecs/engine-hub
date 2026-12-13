@@ -31,6 +31,7 @@ PIP_RECIPES = {
     "litgpt": [["litgpt[all]", "litserve", "requests", "huggingface_hub<0.30"] + FASTAPI, CU130, ["!uninstall", "torchvision"]],
     "airllm": [["airllm"] + FASTAPI, CU130],
     "llama2_c": [FASTAPI],
+    "candle": [FASTAPI],
 }
 
 MSVC_PIP = {   # packages that must be compiled on this PC
@@ -248,6 +249,20 @@ def install_llama2_c(say):
     return ok and install_pip("llama2_c", say)
 
 
+def install_candle(say):
+    """Candle: clone the source, build the Qwen2 chat example inside WSL (CPU), then make the small Python folder for the Hub's server."""
+    root = os.path.join(S.engine_root(), "candle")
+    if not os.path.isfile(os.path.join(root, "Cargo.toml")) and not _clone("https://github.com/huggingface/candle", root, say):
+        return False
+    script = ('export PATH="$HOME/.cargo/bin:$PATH"; export CARGO_TARGET_DIR="$HOME/hub_engines/candle/target"; '
+              'command -v cargo >/dev/null || { curl -sSf https://sh.rustup.rs | sh -s -- -y; export PATH="$HOME/.cargo/bin:$PATH"; }; '
+              'mkdir -p "$HOME/hub_engines/candle"; cd "$CANDLE_SRC" && cargo build --release --example quantized-qwen2-instruct')
+    env = dict(os.environ, CANDLE_SRC="/mnt/" + root[0].lower() + root[2:].replace("\\", "/"), WSLENV="CANDLE_SRC")
+    if _run(["wsl.exe", "-d", "Ubuntu", "-u", "soroosh82", "--exec", "/bin/bash", "-c", script], say, env=env) != 0:
+        return False
+    return install_pip("candle", say)
+
+
 def install_mistral_rs(say):
     root = os.path.join(S.engine_root(), "mistral_rs")
     cargo = os.path.join(os.path.expanduser("~"), ".cargo", "bin")
@@ -268,10 +283,53 @@ def install_transformers_js(say):
     return _run([npm, "install", "@huggingface/transformers"], say, cwd=folder) == 0
 
 
+def install_tgi(say):
+    """Text Generation Inference: Hugging Face's intel-cpu Docker image (in WSL) plus a pinned compressed-tensors so it starts."""
+    sh = ("set -e; cd /tmp; mkdir -p hub_tgi_build; cd hub_tgi_build; "
+          "docker pull ghcr.io/huggingface/text-generation-inference:latest-intel-cpu; "
+          "printf 'FROM ghcr.io/huggingface/text-generation-inference:latest-intel-cpu\\nRUN pip install --no-cache-dir compressed-tensors==0.10.2\\n' > Dockerfile; "
+          "docker build -t hub-tgi-cpu:fixed .")
+    return _run(["wsl.exe", "-d", S.WSL_DISTRO, "--exec", "/bin/bash", "-lc", sh], say, env=dict(os.environ)) == 0
+
+
+def install_exllamav3(say):
+    """TabbyAPI + ExLlamaV3 in their own Windows venv (venvs\\exllamav3): torch (CUDA 13.2) and the matching ready-made ExLlamaV3 wheel."""
+    import json as _json, urllib.request, tomllib
+    uv = shutil.which("uv")
+    if not uv:
+        say("uv was not found on this PC."); return False
+    base = os.path.join(S.engine_root(), "venvs", "exllamav3")
+    py = os.path.join(base, "Scripts", "python.exe")
+    if not os.path.isfile(py) and _run([uv, "venv", "--python", "3.12", base], say) != 0:
+        return False
+    if _run([uv, "pip", "install", "--python", py, "torch==2.13.0", "--index-url", "https://download.pytorch.org/whl/cu132"], say) != 0:
+        return False
+    req = urllib.request.Request("https://api.github.com/repos/turboderp-org/exllamav3/releases/latest", headers={"User-Agent": "EngineHub"})
+    rel = _json.load(urllib.request.urlopen(req, timeout=30))
+    wheel = next((a["browser_download_url"] for a in rel["assets"] if "cu132.torch2.13.0-cp312-cp312-win_amd64" in a["name"]), None)
+    if not wheel:
+        say("No ready-made ExLlamaV3 wheel for torch 2.13 / CUDA 13.2 / Python 3.12 / Windows in release %s." % rel.get("tag_name")); return False
+    if _run([uv, "pip", "install", "--python", py, wheel], say) != 0:
+        return False
+    tabby = os.path.join(S.engine_root(), "tabbyapi")
+    if not os.path.isfile(os.path.join(tabby, "main.py")) and not _clone("https://github.com/theroyallab/tabbyAPI", tabby, say):
+        return False
+    with open(os.path.join(tabby, "pyproject.toml"), "rb") as f:
+        deps = tomllib.load(f)["project"]["dependencies"]
+    keep = [d for d in deps if not d.lower().startswith(("torch", "exllamav", "flash", "xformers"))]
+    keep = [d for d in keep if not ("platform_system" in d and "Windows" not in d.split(";", 1)[1])]
+    keep = [d.split(";")[0].strip() for d in keep]
+    keep = [d for d in keep if not d.lower().startswith("uvloop")]
+    if _run([uv, "pip", "install", "--python", py] + keep, say) != 0:
+        return False
+    return _run([py, "-c", "import exllamav3, torch; print(exllamav3.__file__, torch.__version__)"], say) == 0
+
+
 # build recipes: id -> function(say) -> bool
 EXTRA = {eid: (lambda say, _e=eid: install_gh_release(_e, say)) for eid in GH_RELEASES}
-EXTRA.update({"ik_llama_cpp": install_ik_llama, "bitnet_cpp": install_bitnet, "llama2_c": install_llama2_c,
-              "mistral_rs": install_mistral_rs, "transformers_js": install_transformers_js})
+EXTRA.update({"ik_llama_cpp": install_ik_llama, "bitnet_cpp": install_bitnet, "llama2_c": install_llama2_c, "candle": install_candle,
+              "mistral_rs": install_mistral_rs, "transformers_js": install_transformers_js, "tgi": install_tgi,
+              "exllamav3": install_exllamav3, "tabbyapi": install_exllamav3, "exllamav2": install_exllamav3})
 
 
 def can_install(eid):

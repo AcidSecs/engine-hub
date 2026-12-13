@@ -63,19 +63,25 @@ An engine that is not set up yet shows an **Install** button; it runs the engine
 
 Tested live through the Hub with a real model (start, answer, speed, stop, graphics memory released):
 llama.cpp, KoboldCpp, llamafile, llama-swap, llama-cpp-python, ik_llama.cpp, BitNet.cpp, llama2.c, mistral.rs, MNN, OpenVINO GenAI,
-ONNX Runtime GenAI, Transformers.js (Node), LitGPT, AirLLM, RAI, Kinetic (all on Windows); vLLM, SGLang, TensorRT-LLM, DeepSpeed-MII,
-LightLLM, LMDeploy, Modular MAX (processor only) and Aphrodite (now called Sonar) inside WSL.
+ONNX Runtime GenAI, Transformers.js (Node), LitGPT, AirLLM, RAI, Kinetic, ExLlamaV3 and TabbyAPI (all on Windows); vLLM, SGLang,
+TensorRT-LLM, DeepSpeed-MII, LightLLM, LMDeploy, Modular MAX (processor only), Aphrodite (now called Sonar), Candle (processor, in WSL)
+and Text Generation Inference (processor, in Docker inside WSL).
 
-Written but not run live on this PC: KTransformers (needs a Mixture-of-Experts model and an AVX-512 processor), TabbyAPI with ExLlamaV2/V3 (needs an EXL model),
-Text Generation Inference and LoRAX (Linux source builds, no pip package). Strata, Speedy and PolyStrata are Strata-family engines for very large models;
-Candle and Burn are libraries; Reflex needs a CUDA compiler build; WebLLM runs only in a browser. Each of these shows its plain reason on its page.
+Written but not run live on this PC: ExLlamaV2 (no EXL2 model on hand), KTransformers (its AVX2 build installs, but it needs a Mixture-of-Experts GGUF it can convert),
+LoRAX (Linux image needs a graphics card in Docker). Strata, Speedy and PolyStrata are Strata-family engines for very large models;
+Burn is a library; Reflex needs a CUDA compiler build; WebLLM runs only in a browser. Each of these shows its plain reason on its page.
 
-Engines that run in WSL live in `~/hub_engines/<id>/venv`; Windows ones in `AI_Engines\venvs\<id>`. Tests: `python tools\test_serve_specs.py`, `tools\test_start_buttons.py`, `tools\test_updates.py`.
+## Studio: chat, code and 3D
 
-## Engines are not included
+The **Studio** button (also Tools > Open Studio, Ctrl+Shift+S, or the tray menu) opens a window with four tabs:
+**Chat** (talk to the running engine, attach files, documents and images, read answers aloud), **Code** (the model writes code and saves it to a file),
+**3D** (view glb, gltf, obj, stl, ply models and simple scenes the model writes; three.js is bundled) and **Folders**.
+The model can only read or write folders you add yourself in the Folders tab (read-only or read and write). Overwritten files are copied to an undo folder first, and nothing is deleted.
+The default save folder is `B:\B Drive\Engine_Hub_Studio_Files`.
 
-This repository holds only the Hub and its catalog. Each engine keeps its own licence and is downloaded from its own project page.
-Read the licence of any engine before you use it in a product.
+Two switches sit under the buttons in the main window:
+- **Model Lab Recursive Learning:** *Use with Engine Hub* or *Do not use with Engine Hub*.
+- **ComfyUI:** *No ComfyUI*, *Automated ComfyUI* or *Regular ComfyUI*. The Hub only stops a ComfyUI it started itself. Starting takes a few minutes.
 
 ## Status
 

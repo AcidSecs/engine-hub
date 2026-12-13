@@ -14,6 +14,9 @@ import moe
 import gpuusers
 import installer
 import publish, usewhere, clients
+import connections
+from PySide6.QtCore import QObject
+from PySide6.QtWidgets import QButtonGroup
 import sysinfo, hwdetail, profiler, optimizer, executor, perf, launcher, skins, panels, dialogs, updater, autostart_guard
 from optimizer import QUESTIONS, choose_engine
 
@@ -23,6 +26,10 @@ TAB_CFG, TAB_PLAN, TAB_WHY, TAB_PERF, TAB_ABOUT, TAB_MOE = range(6)
 
 def fmt_ctx(k):
     return "1M" if k >= 1024 else f"{k}K"
+
+
+class _ConnSig(QObject):
+    done = Signal(str)
 
 
 class HwWorker(QThread):
@@ -185,6 +192,7 @@ class Hub(QMainWindow):
         t = mb.addMenu("&Tools")
         self.m_auto = self.act(t, "Auto Mode (pick the best engine)", lambda on: self.auto_btn.setChecked(on), "Ctrl+A", checkable=True, checked=S.get("auto_mode", False))
         self.act(t, "Ask me the questions...", self.run_auto)
+        self.act(t, "Open Studio (chat, code, 3D)", self.open_studio, "Ctrl+Shift+S")
         self.act(t, "Optimize for my system", self.optimize)
         self.act(t, "Read my hardware again", self.detect_hardware, "F5")
         t.addSeparator()
@@ -216,11 +224,12 @@ class Hub(QMainWindow):
         z = S.get("zoom", 100) / 100.0
         root = QWidget(); root.setObjectName("root")
         page = QScrollArea(); page.setObjectName("page"); page.setWidgetResizable(True); page.setFrameShape(QFrame.NoFrame)
-        page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); page.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        page.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded); page.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)   # bars only when the window is too small
         page.setWidget(root); self.setCentralWidget(page)       # small windows scroll instead of squeezing the contents
         v = QVBoxLayout(root); v.setContentsMargins(22, 10, 22, 34); v.setSpacing(10)
         v.addLayout(self.build_header(z))
         v.addLayout(self.build_buttons())
+        v.addLayout(self.build_connections())
         body = QHBoxLayout(); body.setSpacing(14); v.addLayout(body, 1)
         body.addWidget(self.build_left(), 4); body.addWidget(self.build_right(), 7)
         v.addWidget(self.build_status_bar())
@@ -314,6 +323,87 @@ class Hub(QMainWindow):
         r.addWidget(self.auto_btn); r.addWidget(self.ask_btn); r.addStretch()
         r.addWidget(self.z_out); r.addWidget(self.z_box); r.addWidget(self.z_in); r.addSpacing(10); r.addWidget(self.opts)
         return r
+
+
+    # ---- connections row: Studio, Model Lab switch, ComfyUI switch
+    def make_seg(self, items, handler):
+        """Two or three joined buttons where exactly one is on. items = [(text, value, tip)]."""
+        fr = QFrame(); fr.setObjectName("seg"); h = QHBoxLayout(fr); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
+        fr.setStyleSheet(f"QFrame#seg{{border:1px solid {C.LINE};border-radius:10px}}"
+                         f"QFrame#seg QPushButton{{border:0;border-radius:0;padding:6px 18px;background:transparent}}"
+                         f"QFrame#seg QPushButton:checked{{background:{C.PURPLE};color:#ffffff}}"
+                         f"QFrame#seg QPushButton:disabled{{color:{C.DIM}}}")
+        grp = QButtonGroup(fr); grp.setExclusive(True); btns = []
+        for i, (text, val, tip) in enumerate(items):
+            b = QPushButton(text); b.setCheckable(True); b.setMinimumHeight(40); b.setProperty("val", val); b.setProperty("tip", tip)
+            grp.addButton(b); h.addWidget(b); btns.append(b)
+            b.clicked.connect(lambda _=False, bb=b: handler(bb.property("val")))
+        return fr, btns
+
+    def build_connections(self):
+        r = QHBoxLayout(); r.setSpacing(12)
+        self.studio_btn = QPushButton("\u25A3  Studio: Chat, Code, 3D"); self.studio_btn.setObjectName("primary"); self.studio_btn.setMinimumHeight(46)
+        self.studio_btn.clicked.connect(self.open_studio)
+        lab_l = QLabel("Model Lab:"); lab_l.setStyleSheet(f"color:{C.DIM}")
+        self.lab_seg, self.lab_btns = self.make_seg([("Use with Engine Hub", True, "Model Lab Recursive Learning uses the model that Engine Hub is running."),
+                                                     ("Do not use with Engine Hub", False, "Model Lab Recursive Learning uses its own model server, as before.")], self.on_lab_seg)
+        cf_l = QLabel("ComfyUI:"); cf_l.setStyleSheet(f"color:{C.DIM}")
+        self.cf_seg, self.cf_btns = self.make_seg([("No ComfyUI", "none", "Engine Hub does not start or touch ComfyUI."),
+                                                   ("Automated ComfyUI", "automated", "Starts ComfyUI and the Automated ComfyUI helper, hidden."),
+                                                   ("Regular ComfyUI", "regular", "Starts the regular ComfyUI, hidden.")], self.on_cf_seg)
+        self.conn_note = QLabel(""); self.conn_note.setWordWrap(True); self.conn_note.setStyleSheet(f"color:{C.DIM};font-size:12px")
+        r1 = QHBoxLayout(); r1.setSpacing(12); r2 = QHBoxLayout(); r2.setSpacing(12)
+        r1.addWidget(self.studio_btn); r1.addSpacing(8); r1.addWidget(lab_l); r1.addWidget(self.lab_seg); r1.addStretch()
+        r2.addWidget(cf_l); r2.addWidget(self.cf_seg); r2.addSpacing(8); r2.addWidget(self.conn_note, 1)
+        col = QVBoxLayout(); col.setSpacing(8); col.addLayout(r1); col.addLayout(r2); r.addLayout(col, 1)
+        self.conn_busy = False
+        self.conn_sig = _ConnSig(); self.conn_sig.done.connect(self.on_conn_done)
+        self.conn_timer = QTimer(self); self.conn_timer.timeout.connect(self.sync_connections); self.conn_timer.start(4000)
+        self.sync_connections()
+        return r
+
+    def sync_connections(self):
+        if self.conn_busy:
+            return
+        inst = connections.lab_installed(); use = connections.lab_source() == "engine_hub"; mode = connections.comfy_mode()
+        for b in self.lab_btns:
+            b.setEnabled(inst); b.setChecked(inst and bool(b.property("val")) == use)
+        for b in self.cf_btns:
+            b.setChecked(b.property("val") == mode)
+
+    def run_conn(self, fn, *a):
+        import threading
+        self.conn_busy = True; self.conn_note.setText("Working...")
+        for b in self.lab_btns + self.cf_btns:
+            b.setEnabled(False)
+
+        def go():
+            try:
+                msg = fn(*a)
+            except Exception as ex:
+                msg = "That did not work: %s" % ex
+            self.conn_sig.done.emit(str(msg))
+        threading.Thread(target=go, daemon=True).start()
+
+    def on_conn_done(self, msg):
+        self.conn_busy = False; self.conn_note.setText(msg)
+        for b in self.cf_btns:
+            b.setEnabled(True)
+        for b in self.lab_btns:
+            b.setEnabled(connections.lab_installed())
+        self.sync_connections()
+
+    def on_lab_seg(self, use_hub):
+        self.run_conn(connections.set_lab_use_hub, bool(use_hub))
+
+    def on_cf_seg(self, mode):
+        self.run_conn(connections.set_comfy_mode, mode)
+
+    def open_studio(self):
+        import studiowin
+        if getattr(self, "studio", None) is None:
+            self.studio = studiowin.StudioWindow()
+        self.studio.show_studio()
 
     def build_left(self):
         card = QFrame(); card.setObjectName("card"); card.setMinimumWidth(300)
@@ -1375,6 +1465,9 @@ class Hub(QMainWindow):
                 self.pp_sw: "Puts different layers on different cards. Works with cards of different sizes.",
                 self.chk_btn: "Checks the engine, model, memory and port before you start.",
                 self.sv_btn: "Remembers this engine and all its settings for this model."}
+        tips[self.studio_btn] = "Talk to the running model, attach files and pictures, write code, view 3D."
+        for b in self.lab_btns + self.cf_btns:
+            tips[b] = b.property("tip")
         for w, tx in tips.items():
             w.setToolTip(tx if on else "")
 
@@ -1551,6 +1644,8 @@ def main():
     menu.addAction(act_info)
     openw = QAction("Open Engine Hub", menu)
     openw.triggered.connect(lambda: (win.show(), win.raise_(), win.activateWindow())); menu.addAction(openw)
+    stu = QAction("Open Studio (chat, code, 3D)", menu)
+    stu.triggered.connect(lambda: (win.show(), win.open_studio())); menu.addAction(stu)
     auto = QAction("Auto mode: ask me the questions", menu)
     auto.triggered.connect(lambda: (win.show(), win.run_auto())); menu.addAction(auto)
     menu.addSeparator()

@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Engine Hub Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
+<style>
+:root{--bg:#0b1020;--panel:#121a30;--panel2:#18223d;--line:#26335a;--text:#e8edf9;--dim:#9aa7c7;--acc:#7a4dff;--acc2:#35e0b0;--warn:#ffb347;--bad:#ff6b81}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 13px;cursor:pointer;min-height:36px}
+button:hover{border-color:var(--acc)} button:disabled{opacity:.45;cursor:default}
+button.pri{background:var(--acc);border-color:var(--acc);font-weight:600}
+button.sm{padding:3px 9px;min-height:26px;font-size:13px}
+input[type=text],textarea,select{background:#0e1630;border:1px solid var(--line);border-radius:9px;padding:7px 10px;min-width:0}
+textarea{resize:none}
+#top{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+#top h1{font-size:17px;margin:0;font-weight:700;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.grp{display:flex;align-items:center;gap:7px}
+.grp>span.l{color:var(--dim);font-size:13px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:#0e1630;padding:6px 12px;min-height:34px;white-space:nowrap}
+.seg button.on{background:var(--acc);font-weight:600}
+.seg button+button{border-left:1px solid var(--line)}
+#eng{display:flex;align-items:center;gap:7px;color:var(--dim);font-size:13px;min-width:0}
+#eng b{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px}
+.dot{width:10px;height:10px;border-radius:50%;background:#556;flex:none} .dot.on{background:var(--acc2)} .dot.off{background:var(--bad)}
+#note{flex:1;min-width:140px;color:var(--warn);font-size:13px}
+#tabs{display:flex;gap:4px;padding:8px 14px 0;background:var(--bg);flex-wrap:wrap}
+#tabs button{border-radius:9px 9px 0 0;border-bottom:0;background:var(--panel);min-height:38px;padding:7px 18px}
+#tabs button.on{background:var(--panel2);border-color:var(--acc);font-weight:600}
+#main{flex:1;min-height:0;display:flex;margin:0 14px 12px;border:1px solid var(--line);border-radius:0 12px 12px 12px;background:var(--panel2)}
+.tab{display:none;flex:1;min-width:0;min-height:0;padding:12px} .tab.on{display:flex}
+#chat{flex-direction:column;gap:8px}
+#msgs{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+.m{max-width:min(900px,96%);padding:9px 13px;border-radius:12px;border:1px solid var(--line);white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}
+.m.u{align-self:flex-end;background:#2a2f6b} .m.a{align-self:flex-start;background:var(--panel)} .m.e{align-self:flex-start;background:#3a1a28;border-color:var(--bad)}
+.m .who{font-size:12px;color:var(--dim);margin-bottom:3px;display:flex;gap:8px;align-items:center;white-space:normal}
+.code{background:#070b18;border:1px solid var(--line);border-radius:9px;margin:7px 0;white-space:normal}
+.code .h{display:flex;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);color:var(--dim);font-size:13px;flex-wrap:wrap}
+.code .h .n{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis}
+.code pre{margin:0;padding:9px 11px;overflow:auto;max-height:340px;font:13px/1.4 Consolas,monospace;white-space:pre}
+#chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:3px 6px 3px 11px;font-size:13px;display:flex;gap:6px;align-items:center}
+.chip img{height:28px;border-radius:5px} .chip button{min-height:22px;padding:0 7px;border-radius:12px}
+#inrow{display:flex;gap:8px;align-items:flex-end}
+#inp{flex:1;height:76px}
+#inrow .col{display:flex;flex-direction:column;gap:6px}
+#readbar{display:flex;gap:6px 12px;align-items:center;color:var(--dim);font-size:13px;flex-wrap:wrap}
+#code{gap:12px}
+#tree{width:270px;flex:none;display:flex;flex-direction:column;gap:6px;min-height:0}
+#treebox{flex:1;min-height:0;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px}
+#treebox div{padding:3px 6px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #treebox div:hover{background:var(--panel2)}
+#ed{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;min-height:0}
+#edrow{display:flex;gap:8px;flex-wrap:wrap} #edrow input{flex:1;min-width:200px}
+#edtext{flex:1;min-height:80px;font:13px/1.45 Consolas,monospace;white-space:pre;overflow:auto}
+#askrow{display:flex;gap:8px} #askrow input{flex:1}
+#threed{gap:12px}
+#vwrap{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;min-height:0}
+#vbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#vbar select{flex:1;min-width:180px;max-width:420px}
+#cv{flex:1;min-height:120px;position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#070b18}
+#cv canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#cvmsg{position:absolute;left:10px;bottom:8px;color:var(--dim);font-size:13px;pointer-events:none}
+#cwrap{flex:1;min-width:0;display:none;flex-direction:column;gap:8px;min-height:0} #cwrap.on{display:flex}
+#cwrap iframe{flex:1;min-height:120px;border:1px solid var(--line);border-radius:10px;background:#fff}
+#cmsg{color:var(--dim);padding:10px;border:1px dashed var(--line);border-radius:10px}
+#folders{flex-direction:column;gap:10px}
+#flist{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.frow{display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 10px;flex-wrap:wrap}
+.frow .p{flex:1;min-width:160px;overflow-wrap:anywhere}
+.badge{font-size:12px;padding:2px 9px;border-radius:12px;border:1px solid var(--line)} .badge.w{color:var(--acc2);border-color:var(--acc2)} .badge.r{color:var(--warn);border-color:var(--warn)}
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
+#modal.on{display:flex} #mbox{background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:16px;width:min(620px,92vw);display:flex;flex-direction:column;gap:10px}
+#mbox input{width:100%} #mrow{display:flex;gap:8px;justify-content:flex-end}
+.hint{color:var(--dim);font-size:13px}
+::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-thumb{background:#33427a;border-radius:6px} ::-webkit-scrollbar-track{background:transparent}
+@media (max-width:760px){#tree{width:190px}#threed{flex-direction:column}}
+</style></head>
+<body>
+<div id="top">
+  <h1>Engine Hub Studio</h1>
+  <div id="eng" title="The model that Engine Hub is running right now. Studio talks to it."><span class="dot" id="edot"></span><span id="etxt">Checking...</span></div>
+  <div class="grp" title="Choose whether Model Lab Recursive Learning uses the model that Engine Hub is running, or its own model server."><span class="l">Model Lab:</span>
+    <span class="seg" id="labseg"><button data-v="1" title="The lab uses the model Engine Hub is running.">Use with Engine Hub</button><button data-v="0" title="The lab uses its own model server, as before.">Do not use with Engine Hub</button></span></div>
+  <div class="grp" title="Choose which ComfyUI to use for pictures and 3D."><span class="l">ComfyUI:</span>
+    <span class="seg" id="cseg"><button data-v="none" title="Engine Hub does not touch ComfyUI.">No ComfyUI</button><button data-v="automated" title="Starts ComfyUI and the Automated ComfyUI helper page.">Automated ComfyUI</button><button data-v="regular" title="Starts the regular ComfyUI page.">Regular ComfyUI</button></span></div>
+  <div id="note"></div>
+</div>
+<div id="tabs">
+  <button data-t="chat" class="on" title="Talk to the model, attach files and pictures.">Chat</button>
+  <button data-t="code" title="Open, write and save code files.">Code</button>
+  <button data-t="threed" title="3D viewer and the ComfyUI page.">3D and ComfyUI</button>
+  <button data-t="folders" title="Choose which folders Studio may read or write.">Folders</button>
+</div>
+<div id="main">
+  <div class="tab on" id="chat">
+    <div id="msgs"></div>
+    <div id="chips"></div>
+    <div id="inrow">
+      <textarea id="inp" placeholder="Type here. Enter sends, Shift+Enter makes a new line." title="Your message."></textarea>
+      <div class="col">
+        <button id="attach" title="Add a text file, code, PDF, Word, Excel or picture to your next message.">Attach</button>
+        <button id="send" class="pri" title="Send your message to the model.">Send</button>
+        <button id="stop" style="display:none" title="Stop the answer.">Stop</button>
+      </div>
+    </div>
+    <div id="readbar"><span>Read the last answer aloud:</span>
+      <button class="sm" id="rplay" title="Play, or restart.">&#9654;</button><button class="sm" id="rpause" title="Pause or continue." disabled>&#10074;&#10074;</button><button class="sm" id="rstop" title="Stop." disabled>&#9632;</button>
+      <label title="The model may read files and folders you added in Folders by asking for them."><input type="checkbox" id="autoread" checked> Let the model read allowed files</label>
+      <button class="sm" id="clear" title="Start a new chat.">New chat</button></div>
+    <input type="file" id="file" multiple style="display:none">
+  </div>
+  <div class="tab" id="code">
+    <div id="tree"><div class="hint">Allowed folders. Click a folder to open it, a file to edit it.</div><div id="treebox"></div><div class="grp"><button class="sm" id="up" title="Go up one folder.">Up</button><button class="sm" id="newfolder" title="Make a new folder here (needs a read-and-write folder).">New folder</button></div></div>
+    <div id="ed">
+      <div id="edrow"><input type="text" id="edpath" placeholder="Full path of the file to save" title="Where the file is saved. It must be inside a read-and-write folder."><button id="edopen" title="Open this file.">Open</button><button id="edsave" class="pri" title="Save. The old version is kept in the undo folder.">Save</button></div>
+      <textarea id="edtext" spellcheck="false" placeholder="Your code goes here."></textarea>
+      <div id="askrow"><input type="text" id="askin" placeholder="Ask the model to write or change this file" title="The model sees this file and your words. Its first code block replaces the text above (you still press Save)."><button id="askbtn" class="pri" title="Ask the model.">Ask</button></div>
+      <div class="hint" id="edhint"></div>
+    </div>
+  </div>
+  <div class="tab" id="threed">
+    <div id="vwrap">
+      <div id="vbar"><select id="msel" title="3D files found in your allowed folders and ComfyUI outputs."></select>
+        <button id="mload" title="Show the chosen file.">Show</button><button id="mrefresh" title="Look for new 3D files.">Refresh list</button>
+        <button id="mscene" title="Draw the last 3D scene the model wrote.">Scene from last answer</button><button id="mreset" title="Reset the view.">Reset view</button></div>
+      <div id="cv"><div id="cvmsg"></div></div>
+    </div>
+    <div id="cwrap"><div id="cbar" class="grp"><span class="hint" id="cname"></span><button class="sm" id="creload" title="Reload the ComfyUI page.">Reload</button></div><div id="cmsg"></div><iframe id="cfr" title="ComfyUI"></iframe></div>
+  </div>
+  <div class="tab" id="folders">
+    <div class="hint">Studio can only read or write inside these folders. The model cannot add a folder by itself: only you, with the buttons here. Nothing is ever deleted; a replaced file keeps its old copy in the undo folder.</div>
+    <div class="grp"><button id="addr" class="pri" title="Pick a folder Studio may only read.">Add a folder (read only)</button><button id="addw" class="pri" title="Pick a folder Studio may read and write.">Add a folder (read and write)</button></div>
+    <div id="flist"></div>
+    <div class="hint" id="undoinfo"></div>
+  </div>
+</div>
+<div id="modal"><div id="mbox"><div id="mtitle"></div><input type="text" id="mpath"><div id="mmsg" class="hint"></div><div id="mrow"><button id="mno">Cancel</button><button id="myes" class="pri">Save</button></div></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+import {PLYLoader} from 'three/addons/loaders/PLYLoader.js';
+
+const TOKEN="__TOKEN__";
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+let ST={}, history=[], attach=[], busy=false, abortC=null, lastReply="", curDir="", tabNow="chat";
+
+async function api(path,body){
+  const o={headers:{"X-Studio-Token":TOKEN}};
+  if(body!==undefined){o.method="POST";o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body);}
+  return fetch(path,o);
+}
+async function jget(p){const r=await api(p);return r.json();}
+async function jpost(p,b){const r=await api(p,b);return r.json();}
+function note(t){$("#note").textContent=t||"";}
+
+// ---------------- state, switches
+function paintState(){
+  const e=ST.engine||{}, run=e.state==="running";
+  $("#edot").className="dot "+(run?"on":(e.state?"off":""));
+  $("#etxt").innerHTML=run?`<b>${esc(e.engine_name||e.engine||"")}</b> &middot; <b>${esc(e.model_name||"")}</b>`:"No engine running. Start a model in Engine Hub.";
+  const lab=ST.lab||{};
+  $$("#labseg button").forEach(b=>{b.classList.toggle("on",!!lab.installed&&(b.dataset.v==="1")===!!lab.use_hub);b.disabled=!lab.installed;});
+  const c=ST.comfy||{};
+  $$("#cseg button").forEach(b=>b.classList.toggle("on",b.dataset.v===c.mode));
+  paintComfy();
+}
+async function refresh(){try{ST=await jget("/api/state");paintState();}catch(e){}}
+$("#labseg").addEventListener("click",async ev=>{const b=ev.target.closest("button");if(!b||b.disabled)return;note("Switching...");
+  const r=await jpost("/api/lab",{use_hub:b.dataset.v==="1"});note(r.message||r.error);await refresh();});
+$("#cseg").addEventListener("click",async ev=>{const b=ev.target.closest("button");if(!b)return;note("Switching ComfyUI...");
+  const r=await jpost("/api/comfy",{mode:b.dataset.v});note(r.message||r.error);await refresh();});
+
+// ---------------- tabs
+$("#tabs").addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b)return;showTab(b.dataset.t);});
+function showTab(t){tabNow=t;$$("#tabs button").forEach(x=>x.classList.toggle("on",x.dataset.t===t));$$(".tab").forEach(x=>x.classList.toggle("on",x.id===t));
+  if(t==="threed"){initViewer();loadList();resize3d();}
+  if(t==="folders")paintFolders();
+  if(t==="code"&&!curDir)openRoot();}
+
+// ---------------- chat
+function addMsg(role,content){
+  const d=document.createElement("div");d.className="m "+(role==="user"?"u":role==="error"?"e":"a");
+  const who=document.createElement("div");who.className="who";who.textContent=role==="user"?"You":role==="error"?"Problem":"Model";d.appendChild(who);
+  const body=document.createElement("div");d.appendChild(body);$("#msgs").appendChild(d);
+  renderBody(body,content,role==="assistant");$("#msgs").scrollTop=$("#msgs").scrollHeight;return body;
+}
+function renderBody(el,text,codeButtons){
+  el.innerHTML="";const parts=String(text).split(/```/);
+  parts.forEach((p,i)=>{
+    if(i%2===0){p=p.replace(/^\n+/,i>0?"":"\n").replace(/^\n$/,"");p=p.replace(/\n+$/,"");if(p){const s=document.createElement("span");s.textContent=p;el.appendChild(s);}return;}
+    const nl=p.indexOf("\n");let lang=nl>=0?p.slice(0,nl).trim():"";let code=nl>=0?p.slice(nl+1):p;
+    const m=code.match(/^\s*(?:\/\/|#|--|;|<!--)\s*file:\s*([^\r\n>]+?)\s*(?:-->)?\s*(?:\r?\n|$)/i);const fname=m?m[1].trim():"";
+    const box=document.createElement("div");box.className="code";
+    const h=document.createElement("div");h.className="h";h.innerHTML=`<span class="n">${esc(fname||lang||"code")}</span>`;
+    const pre=document.createElement("pre");pre.textContent=code.replace(/\n$/,"");
+    const mk=(t,tip,fn)=>{const b=document.createElement("button");b.className="sm";b.textContent=t;b.title=tip;b.onclick=fn;h.appendChild(b);};
+    mk("Copy","Copy this code.",()=>navigator.clipboard&&navigator.clipboard.writeText(pre.textContent));
+    if(codeButtons){
+      if(lang==="scene"){mk("Show in 3D","Draw this scene.",()=>{showTab("threed");setTimeout(()=>drawScene(pre.textContent),50);});}
+      else{mk("Save to file","Save this code as a file.",()=>askSave(fname,pre.textContent));mk("Open in Code","Put this code in the Code tab.",()=>{showTab("code");$("#edtext").value=pre.textContent;if(fname)$("#edpath").value=joinPath(ST.default_save,fname);});}
+    }
+    box.appendChild(h);box.appendChild(pre);el.appendChild(box);
+  });
+}
+function joinPath(a,b){a=a||"";return a+(a.endsWith("\\")||a.endsWith("/")?"":"\\")+b;}
+function modal(title,val,yes){return new Promise(res=>{$("#mtitle").textContent=title;$("#mpath").value=val||"";$("#mmsg").textContent="";$("#myes").textContent=yes||"Save";$("#modal").classList.add("on");
+  const done=v=>{$("#modal").classList.remove("on");$("#myes").onclick=$("#mno").onclick=null;res(v);};$("#myes").onclick=()=>done($("#mpath").value.trim());$("#mno").onclick=()=>done(null);$("#mpath").focus();});}
+async function askSave(fname,text){
+  const p=await modal("Save as (full path, inside a read-and-write folder):",joinPath(ST.default_save,fname||"new_file.txt"));if(!p)return;
+  const r=await jpost("/api/fs/write",{path:p,text});note(r.error?r.error:"Saved "+r.path+(r.old_copy?" (old copy kept)":""));
+}
+function contentFor(text){
+  const imgs=attach.filter(a=>a.kind==="image"),txts=attach.filter(a=>a.kind==="text");let t=text;
+  txts.forEach(a=>{t+=`\n\nFile: ${a.name}\n\`\`\`\n${a.text}\n\`\`\``;});
+  attach.filter(a=>a.kind==="binary").forEach(a=>{t+=`\n\n(File ${a.name} could not be read: ${a.note})`;});
+  if(!imgs.length)return t;
+  return [{type:"text",text:t},...imgs.map(a=>({type:"image_url",image_url:{url:a.data_url}}))];
+}
+function paintChips(){const c=$("#chips");c.innerHTML="";attach.forEach((a,i)=>{const d=document.createElement("div");d.className="chip";
+  d.innerHTML=(a.kind==="image"?`<img src="${a.data_url}">`:"")+`<span>${esc(a.name)}${a.note?" ("+esc(a.note)+")":""}</span>`;
+  const b=document.createElement("button");b.textContent="x";b.title="Remove this file.";b.onclick=()=>{attach.splice(i,1);paintChips();};d.appendChild(b);c.appendChild(d);});}
+async function addFiles(files){for(const f of files){note("Reading "+f.name+"...");const buf=await f.arrayBuffer();
+  const r=await fetch("/api/extract?name="+encodeURIComponent(f.name),{method:"POST",headers:{"X-Studio-Token":TOKEN},body:buf});const j=await r.json();
+  if(j.error){note(j.error);continue;}attach.push(j);}note("");paintChips();}
+$("#attach").onclick=()=>$("#file").click();
+$("#file").onchange=e=>{addFiles([...e.target.files]);e.target.value="";};
+const msgs=$("#msgs");["dragover","drop"].forEach(n=>document.addEventListener(n,e=>{e.preventDefault();if(n==="drop"&&e.dataTransfer.files.length)addFiles([...e.dataTransfer.files]);}));
+document.addEventListener("paste",e=>{const fs=[...(e.clipboardData?e.clipboardData.files:[])];if(fs.length){e.preventDefault();addFiles(fs);}});
+
+async function streamChat(messages,bodyEl,opts){
+  abortC=new AbortController();let text="",err="";
+  try{
+    const r=await fetch("/api/chat",{method:"POST",headers:{"X-Studio-Token":TOKEN,"Content-Type":"application/json"},body:JSON.stringify({messages,...(opts||{})}),signal:abortC.signal});
+    const ct=r.headers.get("content-type")||"";
+    if(ct.includes("application/json")){const j=await r.json();return {text:"",err:j.error||"No answer."};}
+    const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
+    for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+      while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i).trim();buf=buf.slice(i+1);if(!line.startsWith("data:"))continue;const d=line.slice(5).trim();if(d==="[DONE]")continue;
+        try{const j=JSON.parse(d);const c=j.choices&&j.choices[0];const t=c&&((c.delta&&c.delta.content)||(c.message&&c.message.content)||c.text)||"";if(t){text+=t;renderBody(bodyEl,text,false);msgs.scrollTop=msgs.scrollHeight;}
+          if(j.error)err=typeof j.error==="string"?j.error:(j.error.message||"Engine error");}catch(_){}}}
+  }catch(e){if(e.name!=="AbortError")err="Lost the connection to the engine ("+e.message+").";}
+  return {text,err};
+}
+async function runChat(userContent){
+  if(busy)return;busy=true;$("#send").style.display="none";$("#stop").style.display="";
+  history.push({role:"user",content:userContent});
+  if(typeof userContent==="string")addMsg("user",userContent);else addMsg("user",userContent[0].text+"\n[+ "+(userContent.length-1)+" picture(s)]");
+  for(let round=0;round<4;round++){
+    const body=addMsg("assistant","...");const {text,err}=await streamChat(history.slice(-40),body);
+    if(err&&!text){body.parentElement.remove();addMsg("error",err);history.pop();break;}
+    renderBody(body,text,true);history.push({role:"assistant",content:text});lastReply=text;if(err)addMsg("error",err);
+    const m=$("#autoread").checked&&text.match(/\[\[(read|list):\s*([^\]]+?)\s*\]\]/i);if(!m||round===3)break;
+    let res;const r=await jget((m[1].toLowerCase()==="read"?"/api/fs/read?path=":"/api/fs/list?path=")+encodeURIComponent(m[2]));
+    if(r.error)res="Studio could not do that: "+r.error;else if(r.entries)res="Folder "+r.path+":\n"+r.entries.map(e=>(e.dir?"[dir] ":"")+e.name).join("\n");else res="File "+m[2]+":\n"+(r.text||r.note||"(not readable)");
+    note("The model asked for "+m[2]);history.push({role:"user",content:res});addMsg("user","(Studio sent: "+m[1]+" "+m[2]+")");
+  }
+  busy=false;$("#send").style.display="";$("#stop").style.display="none";abortC=null;
+}
+async function doSend(){const t=$("#inp").value.trim();if((!t&&!attach.length)||busy)return;$("#inp").value="";const c=contentFor(t||"Please look at the attached file.");attach=[];paintChips();await runChat(c);}
+$("#send").onclick=doSend;$("#stop").onclick=()=>{if(abortC)abortC.abort();};
+$("#inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();doSend();}});
+$("#clear").onclick=()=>{if(busy)return;history=[];msgs.innerHTML="";lastReply="";};
+
+// read aloud
+const syn=window.speechSynthesis;
+function rstate(on,paused){$("#rpause").disabled=!on;$("#rstop").disabled=!on;$("#rpause").textContent=paused?"\u25B6":"\u275A\u275A";}
+$("#rplay").onclick=()=>{if(!syn||!lastReply){note(syn?"Nothing to read yet.":"This window has no speech voice.");return;}syn.cancel();const u=new SpeechSynthesisUtterance(lastReply.replace(/```[\s\S]*?```/g," code block. "));u.onend=u.onerror=()=>rstate(false);syn.speak(u);rstate(true);};
+$("#rpause").onclick=()=>{if(!syn)return;if(syn.paused){syn.resume();rstate(true,false);}else{syn.pause();rstate(true,true);}};
+$("#rstop").onclick=()=>{if(syn)syn.cancel();rstate(false);};
+
+// ---------------- folders
+function paintFolders(){const l=$("#flist");l.innerHTML="";((ST.perms||{}).folders||[]).forEach(f=>{const d=document.createElement("div");d.className="frow";
+  d.innerHTML=`<span class="p">${esc(f.path)}</span><span class="badge ${f.mode==="write"?"w":"r"}">${f.mode==="write"?"read and write":"read only"}</span>`;
+  if(!f.builtin){const b=document.createElement("button");b.className="sm";b.textContent="Remove";b.title="Studio will no longer use this folder. Nothing is deleted.";b.onclick=async()=>{const r=await jpost("/api/perms/remove",{path:f.path});ST.perms=r.perms;paintFolders();};d.appendChild(b);}
+  else{const s=document.createElement("span");s.className="hint";s.textContent="Studio's own save folder";d.appendChild(s);}
+  l.appendChild(d);});
+  $("#undoinfo").textContent="Replaced files keep their old copy in the Engine Hub undo folder (%APPDATA%\\EngineHub\\studio_undo).";}
+async function addFolder(mode){note("Pick the folder in the window that opened...");const r=await jpost("/api/perms/add",{mode});
+  if(r.error){note(r.error);return;}if(r.perms){ST.perms=r.perms;paintFolders();note(r.cancelled?"No folder was added.":"Folder added.");}}
+$("#addr").onclick=()=>addFolder("read");$("#addw").onclick=()=>addFolder("write");
+
+// ---------------- code tab
+async function openRoot(){curDir="";const b=$("#treebox");b.innerHTML="";((ST.perms||{}).folders||[]).forEach(f=>{const d=document.createElement("div");d.textContent="\uD83D\uDCC1 "+f.path;d.title=f.path;d.onclick=()=>openDir(f.path);b.appendChild(d);});}
+async function openDir(p){const r=await jget("/api/fs/list?path="+encodeURIComponent(p));if(r.error){$("#edhint").textContent=r.error;return;}curDir=r.path;const b=$("#treebox");b.innerHTML="";
+  const h=document.createElement("div");h.className="hint";h.textContent=r.path;b.appendChild(h);
+  r.entries.forEach(e=>{const d=document.createElement("div");d.textContent=(e.dir?"\uD83D\uDCC1 ":"\uD83D\uDCC4 ")+e.name;d.title=e.name;d.onclick=()=>e.dir?openDir(joinPath(r.path,e.name)):openFile(joinPath(r.path,e.name));b.appendChild(d);});}
+async function openFile(p){const r=await jget("/api/fs/read?path="+encodeURIComponent(p));if(r.error){$("#edhint").textContent=r.error;return;}
+  if(r.kind!=="text"){$("#edhint").textContent=r.note||"This file is not text.";return;}$("#edpath").value=p;$("#edtext").value=r.text;$("#edhint").textContent="Opened "+p;}
+$("#up").onclick=()=>{if(!curDir)return;const i=Math.max(curDir.lastIndexOf("\\"),curDir.lastIndexOf("/"));const roots=((ST.perms||{}).folders||[]).map(f=>f.path.toLowerCase());
+  if(roots.includes(curDir.toLowerCase())||i<=2)openRoot();else openDir(curDir.slice(0,i));};
+$("#newfolder").onclick=async()=>{if(!curDir){$("#edhint").textContent="Open a folder first.";return;}const p=await modal("New folder (full path):",joinPath(curDir,"new_folder"),"Make");if(!p)return;const r=await jpost("/api/fs/mkdir",{path:p});$("#edhint").textContent=r.error||"Made "+r.path;if(!r.error)openDir(curDir);};
+$("#edopen").onclick=()=>openFile($("#edpath").value.trim());
+$("#edsave").onclick=async()=>{const p=$("#edpath").value.trim();const r=await jpost("/api/fs/write",{path:p,text:$("#edtext").value});$("#edhint").textContent=r.error?r.error:"Saved "+r.path+(r.old_copy?" (the old version was kept)":"");if(!r.error&&curDir)openDir(curDir);};
+$("#askbtn").onclick=async()=>{const q=$("#askin").value.trim();if(!q||busy)return;const cur=$("#edtext").value;const name=$("#edpath").value.trim()||"the file";
+  const prompt=`${q}\n\nCurrent content of ${name}:\n\`\`\`\n${cur}\n\`\`\`\nAnswer with the complete new file in one code block.`;
+  $("#edhint").textContent="Asking the model...";const body=document.createElement("div");
+  const {text,err}=await streamChat([{role:"user",content:prompt}],body);if(err&&!text){$("#edhint").textContent=err;return;}
+  const m=text.match(/```[^\n]*\n([\s\S]*?)```/);if(m){$("#edtext").value=m[1].replace(/\n$/,"").replace(/^\s*(?:\/\/|#)\s*file:[^\n]*\n/i,"");$("#edhint").textContent="The model's new version is above. Check it, then press Save.";}
+  else{$("#edhint").textContent="The model did not give a code block. See the Chat tab.";history.push({role:"user",content:q},{role:"assistant",content:text});addMsg("user",q);addMsg("assistant",text);lastReply=text;}};
+$("#askin").addEventListener("keydown",e=>{if(e.key==="Enter")$("#askbtn").click();});
+
+// ---------------- 3D viewer
+let R=null,noGL=false;
+function initViewer(){
+  if(R||noGL)return;const cv=$("#cv");let ren;try{ren=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});}catch(e){noGL=true;$("#cvmsg").textContent="The 3D view needs WebGL and this window could not start it.";return;}ren.setPixelRatio(Math.min(devicePixelRatio,2));cv.insertBefore(ren.domElement,cv.firstChild);
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x0a0f1f);const cam=new THREE.PerspectiveCamera(50,1,0.01,5000);cam.position.set(3,2.5,4);
+  const ctl=new OrbitControls(cam,ren.domElement);ctl.enableDamping=true;
+  scene.add(new THREE.HemisphereLight(0xffffff,0x334466,1.1));const dl=new THREE.DirectionalLight(0xffffff,1.6);dl.position.set(4,6,5);scene.add(dl);
+  scene.add(new THREE.GridHelper(20,20,0x3a4a80,0x1d2850));const holder=new THREE.Group();scene.add(holder);
+  R={ren,scene,cam,ctl,holder};
+  const loop=()=>{requestAnimationFrame(loop);if(tabNow!=="threed")return;ctl.update();ren.render(scene,cam);};loop();
+  new ResizeObserver(resize3d).observe(cv);resize3d();
+}
+function resize3d(){if(!R)return;const cv=$("#cv"),w=cv.clientWidth,h=cv.clientHeight;if(w<2||h<2)return;R.ren.setSize(w,h,false);R.cam.aspect=w/h;R.cam.updateProjectionMatrix();R.ren.render(R.scene,R.cam);}
+function clearHolder(){const h=R.holder;while(h.children.length){const o=h.children[0];h.remove(o);o.traverse&&o.traverse(x=>{if(x.geometry)x.geometry.dispose();if(x.material)(Array.isArray(x.material)?x.material:[x.material]).forEach(m=>m.dispose());});}}
+function frame(){const box=new THREE.Box3().setFromObject(R.holder);if(box.isEmpty()){R.cam.position.set(3,2.5,4);R.ctl.target.set(0,0,0);return;}
+  const c=box.getCenter(new THREE.Vector3()),s=box.getSize(new THREE.Vector3()).length()||1;R.ctl.target.copy(c);R.cam.position.copy(c).add(new THREE.Vector3(0.8,0.6,1).normalize().multiplyScalar(s*1.1));R.cam.near=s/1000;R.cam.far=s*50;R.cam.updateProjectionMatrix();R.ctl.update();}
+const defMat=()=>new THREE.MeshStandardMaterial({color:0x9db4ff,roughness:.55,metalness:.1});
+async function showFile(path){initViewer();if(!R)return false;$("#cvmsg").textContent="Loading...";
+  const r=await fetch("/api/file3d?path="+encodeURIComponent(path),{headers:{"X-Studio-Token":TOKEN}});
+  if((r.headers.get("content-type")||"").includes("json")){const j=await r.json();$("#cvmsg").textContent=j.error||"Could not load.";return false;}
+  const buf=await r.arrayBuffer(),ext=path.split(".").pop().toLowerCase();clearHolder();
+  try{
+    if(ext==="glb"||ext==="gltf"){const g=await new Promise((ok,no)=>new GLTFLoader().parse(buf,"",ok,no));R.holder.add(g.scene);}
+    else if(ext==="obj"){const o=new OBJLoader().parse(new TextDecoder().decode(buf));o.traverse(x=>{if(x.isMesh)x.material=defMat();});R.holder.add(o);}
+    else if(ext==="stl"){R.holder.add(new THREE.Mesh(new STLLoader().parse(buf),defMat()));}
+    else if(ext==="ply"){const g=new PLYLoader().parse(buf);g.computeVertexNormals();R.holder.add(new THREE.Mesh(g,defMat()));}
+    frame();$("#cvmsg").textContent=path.split(/[\\/]/).pop()+" - drag to turn, wheel to zoom, right-drag to move";resize3d();return true;
+  }catch(e){$("#cvmsg").textContent="Could not read this 3D file ("+e.message+").";return false;}
+}
+function drawScene(text){initViewer();if(!R)return 0;let j;try{j=JSON.parse(text.replace(/^\s*\/\/.*$/mg,""));}catch(e){$("#cvmsg").textContent="The scene text is not valid JSON.";return 0;}
+  clearHolder();const objs=j.objects||j;let n=0;(Array.isArray(objs)?objs:[]).forEach(o=>{const s=o.size||[1,1,1],p=o.position||[0,0,0],rot=o.rotation||[0,0,0];let g;
+    switch((o.type||"box").toLowerCase()){case"sphere":g=new THREE.SphereGeometry((s[0]||1)/2,32,20);break;case"cylinder":g=new THREE.CylinderGeometry((s[0]||1)/2,(s[0]||1)/2,s[1]||1,32);break;
+      case"cone":g=new THREE.ConeGeometry((s[0]||1)/2,s[1]||1,32);break;case"torus":g=new THREE.TorusGeometry((s[0]||1)/2,Math.max((s[1]||1)/6,.02),16,48);break;
+      case"plane":g=new THREE.PlaneGeometry(s[0]||1,s[1]||1);break;default:g=new THREE.BoxGeometry(s[0]||1,s[1]||1,s[2]||1);}
+    const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:new THREE.Color(o.color||"#9db4ff"),roughness:.5,metalness:.1,side:THREE.DoubleSide}));
+    m.position.set(...p.map(Number));m.rotation.set(...rot.map(v=>Number(v)*Math.PI/180));R.holder.add(m);n++;});
+  frame();$("#cvmsg").textContent=n+" object(s) drawn from the model's scene";resize3d();return n;}
+async function loadList(){const r=await jget("/api/models3d");const s=$("#msel");s.innerHTML="";(r.files||[]).forEach(f=>{const o=document.createElement("option");o.value=f.path;o.textContent=f.name+"  ("+(f.src==="comfy"?"ComfyUI":"folder")+")";o.title=f.path;s.appendChild(o);});
+  if(!(r.files||[]).length){const o=document.createElement("option");o.textContent="No 3D files yet (glb, gltf, obj, stl, ply)";o.value="";s.appendChild(o);}}
+$("#mload").onclick=()=>{const v=$("#msel").value;if(v)showFile(v);};$("#mrefresh").onclick=loadList;$("#mreset").onclick=()=>{if(R)frame();};
+$("#mscene").onclick=()=>{const m=lastReply.match(/```scene\s*\n([\s\S]*?)```/);if(m)drawScene(m[1]);else{initViewer();$("#cvmsg").textContent="The last answer has no scene block. Ask the model to draw a 3D scene.";}};
+
+// ---------------- ComfyUI pane
+let comfyShown="";
+function paintComfy(){const c=ST.comfy||{},wrap=$("#cwrap"),fr=$("#cfr"),msg=$("#cmsg");
+  if(!c.mode||c.mode==="none"){wrap.classList.remove("on");if(comfyShown){fr.removeAttribute("src");comfyShown="";}resize3d();return;}
+  wrap.classList.add("on");$("#cname").textContent=c.mode_words;const up=c.mode==="regular"?c.comfy_up:(c.comfy_up&&c.auto_up);const url=ST.comfy_url||"";
+  if(up&&url){msg.style.display="none";fr.style.display="";if(comfyShown!==url){fr.src=url;comfyShown=url;}}
+  else{fr.style.display="none";msg.style.display="";msg.textContent=(c.mode==="regular"?(c.comfy_installed?"ComfyUI is starting. This can take a few minutes...":"ComfyUI was not found on this PC."):(c.auto_installed?"Automated ComfyUI is starting. This can take a few minutes...":"Automated ComfyUI was not found on this PC."));comfyShown="";}
+  resize3d();}
+$("#creload").onclick=()=>{const u=ST.comfy_url;if(u)$("#cfr").src=u;};
+
+window.__studio={drawScene,showFile,sceneCount:()=>R?R.holder.children.length:-1,
+  pixelsLit:()=>{if(!R)return -1;R.ren.render(R.scene,R.cam);const c=R.ren.domElement,x=document.createElement("canvas");x.width=c.width;x.height=c.height;const g=x.getContext("2d");g.drawImage(c,0,0);
+    const d=g.getImageData(0,0,x.width,x.height).data;let n=0;for(let i=0;i<d.length;i+=16){if(d[i]>40||d[i+1]>40||d[i+2]>60)n++;}return n;},
+  showTab,send:t=>{$("#inp").value=t;return doSend();},history:()=>history};
+refresh();setInterval(refresh,3000);rstate(false);
+</script></body></html>

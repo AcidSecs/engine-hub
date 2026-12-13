@@ -2,7 +2,7 @@
 Engine Hub starts it with the engine's own Python folder:  python lib_server.py --engine onnxruntime_genai --model <folder> --port 8080
 Pages: GET /health, GET /v1/models, POST /v1/chat/completions (stream true sends the whole answer as one piece).
 Reusable: add a backend by writing a function that loads the model and returns generate(messages, max_tokens, temperature) -> (text, prompt_tokens, completion_tokens)."""
-import argparse, json, os, sys, time
+import argparse, json, os, re, sys, time
 
 
 def _simple_prompt(messages):
@@ -127,8 +127,53 @@ def load_llama2_c(path, ctx):
     return generate
 
 
+def load_candle(path, ctx):
+    """Candle (Rust) runs inside WSL. Its quantized-qwen2-instruct example answers one prompt per start, so each answer starts it once.
+    The model is copied once into the WSL home folder (a Windows path with spaces does not survive the WSL start)."""
+    import subprocess
+    if not os.path.isfile(path):
+        raise FileNotFoundError("model file not found: " + path)
+    home_dir = "~/hub_engines/candle/m"
+    name = os.path.basename(path)
+    chk = subprocess.run(["wsl.exe", "-d", "Ubuntu", "-u", "soroosh82", "--exec", "/bin/bash", "-c",
+                          "test -x ~/hub_engines/candle/target/release/examples/quantized-qwen2-instruct && echo ok"],
+                         capture_output=True, text=True, timeout=60, creationflags=0x08000000)
+    if "ok" not in chk.stdout:
+        raise FileNotFoundError("Candle is not built in WSL yet. Press Install for it in the Hub first.")
+    drive = path[0].lower()
+    rest = path[2:].replace("\\", "/")
+    src = "/mnt/%s%s" % (drive, rest)
+    env = dict(os.environ, CANDLE_SRC=src, CANDLE_NAME=name, WSLENV="CANDLE_SRC:CANDLE_NAME")
+    r = subprocess.run(["wsl.exe", "-d", "Ubuntu", "-u", "soroosh82", "--exec", "/bin/bash", "-c",
+                        "mkdir -p %s; [ -f %s/$CANDLE_NAME ] || cp \"$CANDLE_SRC\" %s/$CANDLE_NAME" % (home_dir, home_dir, home_dir)],
+                       capture_output=True, text=True, timeout=900, env=env, creationflags=0x08000000)
+
+    def generate(messages, max_tokens, temperature):
+        prompt = " ".join(str(m.get("content", "")) for m in messages if m.get("role") == "user")[-1500:]
+        e = dict(os.environ, CANDLE_PROMPT=prompt, CANDLE_NAME=name, CANDLE_N=str(max_tokens), CANDLE_T=str(temperature),
+                 WSLENV="CANDLE_PROMPT:CANDLE_NAME:CANDLE_N:CANDLE_T")
+        cmd = ("cd ~; ~/hub_engines/candle/target/release/examples/quantized-qwen2-instruct --model ~/hub_engines/candle/m/$CANDLE_NAME "
+               "--prompt \"$CANDLE_PROMPT\" -n $CANDLE_N --temperature $CANDLE_T 2>/dev/null")
+        r = subprocess.run(["wsl.exe", "-d", "Ubuntu", "-u", "soroosh82", "--exec", "/bin/bash", "-c", cmd],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env=e, creationflags=0x08000000)
+        out = r.stdout.replace("\r\n", "\n")
+        lines = [l for l in out.split("\n")]
+        keep = []
+        for l in lines:
+            if re.match(r"^\s*\d+ (prompt )?tokens", l):
+                continue
+            keep.append(l)
+        text = "\n".join(keep).strip()
+        a = text.find("<|im_start|>assistant")
+        if a >= 0:
+            text = text[a + len("<|im_start|>assistant"):].strip()
+        n = max(1, int(len(text.split()) * 1.3))
+        return text, max(1, len(prompt.split())), n
+    return generate
+
+
 BACKENDS = {"onnxruntime_genai": load_onnxruntime_genai, "openvino_genai": load_openvino_genai, "mnn": load_mnn, "airllm": load_airllm,
-            "llama2_c": load_llama2_c}
+            "llama2_c": load_llama2_c, "candle": load_candle}
 
 
 def main():

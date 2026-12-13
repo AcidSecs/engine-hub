@@ -235,6 +235,20 @@ def _llama2c(cfg, hw, port):
             "cwd": None, "env": {"ENGINE_HUB_ROOT": engine_root()}, "ready": ["/health"], "alias": os.path.basename(model)}
 
 
+def _candle(cfg, hw, port):
+    import subprocess
+    r = subprocess.run(["wsl.exe", "-d", WSL_DISTRO, "-u", "soroosh82", "--exec", "/bin/bash", "-c",
+                        "test -x ~/hub_engines/candle/target/release/examples/quantized-qwen2-instruct && echo ok"],
+                       capture_output=True, text=True, timeout=60, creationflags=0x08000000)
+    if "ok" not in r.stdout:
+        raise RuntimeError("Candle is not built in WSL yet. Press Install for it in the Hub first.")
+    if not has_module_for("candle", "fastapi"):
+        raise RuntimeError("Candle needs the Hub's small Python server pieces (fastapi, uvicorn). Press Install for it in the Hub first.")
+    model = need_model(cfg, (".gguf",), "a Qwen2 or Qwen2.5 GGUF model file")
+    return {"args": [py_for("candle"), LIB_SERVER, "--engine", "candle", "--model", model, "--port", str(port), "--ctx", str(ctx_tokens(cfg))],
+            "cwd": None, "ready": ["/health"], "alias": os.path.basename(model)}
+
+
 def _transformers_js(cfg, hw, port):
     import shutil
     node = shutil.which("node")
@@ -424,13 +438,31 @@ WSL_TABLE = {
                         cmd="max serve --model-path {model} --port {port} --host 0.0.0.0 --devices cpu"),
     "lightllm": dict(pretty="LightLLM", venv=WSL_HOME + "/lightllm/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models", "/health_check"],
                      cmd="python -m lightllm.server.api_server --model_dir {model} --host 0.0.0.0 --port {port} --max_req_total_len {ctx} --tp 1 --max_total_token_num 65536 --batch_max_tokens 2048 --running_max_req_size 4"),
-    "tgi": dict(pretty="Text Generation Inference", venv=WSL_HOME + "/tgi/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
-                cmd="text-generation-launcher --model-id {model} --hostname 0.0.0.0 --port {port} --max-total-tokens {ctx}"),
     "lorax": dict(pretty="LoRAX", venv=WSL_HOME + "/lorax/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
                   cmd="lorax-launcher --model-id {model} --hostname 0.0.0.0 --port {port}"),
     "ktransformers": dict(pretty="KTransformers", venv=WSL_HOME + "/ktransformers/venv", what="a Hugging Face model folder", ready=["/v1/models", "/health"],
                           cmd="kt run --model-path {model} --host 0.0.0.0 --port {port} --served-model-name {alias}"),
 }
+
+
+TGI_IMAGE = "hub-tgi-cpu:fixed"      # Hugging Face's intel-cpu image plus one pinned package; the Hub's installer builds it
+
+
+def _docker_tgi(cfg, hw, port):
+    """Text Generation Inference runs in Docker inside WSL (CPU). The container is named after the port so it can be stopped by name."""
+    import shlex
+    if not is_installed("tgi"):
+        raise RuntimeError("Text Generation Inference is not set up yet. Press Install for it in the Hub first.")
+    model = need_model(cfg, None, "a Hugging Face model folder")
+    alias = os.path.basename(model.rstrip("\\/"))
+    name = "hub_tgi_%d" % port
+    ctx = min(ctx_tokens(cfg), 8192)
+    script = ("docker rm -f %s >/dev/null 2>&1; exec docker run --rm --name %s -p 127.0.0.1:%d:80 -v %s:/model:ro --shm-size 2g %s "
+              "--model-id /model --dtype bfloat16 --max-input-tokens %d --max-total-tokens %d"
+              % (name, name, port, shlex.quote(wsl_path(model)), TGI_IMAGE, max(256, ctx - 512), ctx))
+    stop = ["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", "docker rm -f %s >/dev/null 2>&1; true" % name]
+    return {"args": ["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", script], "cwd": None, "ready": ["/health", "/v1/models"],
+            "alias": alias, "stop_cmd": stop}
 
 
 def wsl_run(script, timeout=60):
@@ -463,8 +495,8 @@ def _wsl_spec(eid):
 SPECS = {
     "koboldcpp": _kobold, "llamafile": _llamafile, "llama_swap": _llama_swap, "ik_llama_cpp": _ik,
     "llama_cpp_python": _llama_cpp_python, "litgpt": _litgpt,
-    "kinetic": _kinetic, "rai": _rai, "bitnet_cpp": _bitnet, "llama2_c": _llama2c,
-    "tabbyapi": _tabbyapi, "exllamav2": _exllamav2, "exllamav3": _exllamav3, "mistral_rs": _mistralrs, "transformers_js": _transformers_js,
+    "kinetic": _kinetic, "rai": _rai, "bitnet_cpp": _bitnet, "llama2_c": _llama2c, "candle": _candle,
+    "tgi": _docker_tgi, "tabbyapi": _tabbyapi, "exllamav2": _exllamav2, "exllamav3": _exllamav3, "mistral_rs": _mistralrs, "transformers_js": _transformers_js,
     "onnxruntime_genai": _lib("onnxruntime_genai", "onnxruntime_genai", "ONNX Runtime GenAI", "a model folder made for ONNX Runtime GenAI (it holds genai_config.json)"),
     "openvino_genai": _lib("openvino_genai", "openvino_genai", "OpenVINO GenAI", "an OpenVINO model folder"),
     "mnn": _lib("mnn", "MNN", "MNN", "an MNN model folder (it holds config.json)"),
@@ -478,7 +510,6 @@ NO_SERVER = {
     "polystrata": "PolyStrata is source code that has to be built before it can serve. The Hub cannot build it yet.",
     "speedy": "Speedy is source code that has to be built before it can serve. The Hub cannot build it yet.",
     "reflex": "Reflex is source code (a research engine) that has to be built before it can serve. The Hub cannot build it yet.",
-    "candle": "Candle is a library for programmers. It has no server of its own to start.",
     "burn": "Burn is a library for programmers. It has no server of its own to start.",
     "webllm": "WebLLM runs inside a web page. It has no server of its own to start.",
     "strata": "Strata is started by the Claude desktop app, not by the Hub. The Hub shows what Strata uses and never starts or stops it.",

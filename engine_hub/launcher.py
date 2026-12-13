@@ -1,15 +1,17 @@
 """Starts and stops an engine for Engine Hub, with no typing for the user. Reusable module.
 
-Today only llama.cpp (llama-server) has a launcher. Other engines return None from build_command() and the
-window says so. The launcher only ever stops a process that IT started (it remembers the process id in
+llama.cpp, Basalt and Ollama have their own code here; the other engines that can serve are described in serve_specs.py.
+Engines with nothing to start get a plain reason from serve_specs.why_not(). The launcher only ever stops a process that IT started (it remembers the process id in
 running.json); it never touches Strata or any other engine that was already running."""
 import os, json, time, shutil, subprocess, urllib.request, urllib.error
 
 NO_WINDOW = 0x08000000
 DATA = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "EngineHub")
-LAUNCHABLE = {"llama_cpp", "basalt", "ollama"}
+import serve_specs
+LAUNCHABLE = {"llama_cpp", "basalt", "ollama"} | set(serve_specs.SPECS)
 OLLAMA_PORT = 11434
 _LAST_ALIAS = {"v": ""}
+_LAST_SPEC = {"v": {}}
 
 
 def init(data_dir):
@@ -45,6 +47,10 @@ def _basalt_dir():
 
 
 def find_exe(eid):
+    sp = {"koboldcpp": serve_specs.find_koboldcpp, "llamafile": serve_specs.find_llamafile, "llama_swap": serve_specs.find_llama_swap,
+          "ik_llama_cpp": serve_specs.find_ik_server, "mistral_rs": serve_specs.find_mistralrs}.get(eid)
+    if sp:
+        return sp()
     if eid == "ollama":
         p = shutil.which("ollama")
         if p:
@@ -110,6 +116,11 @@ def build_command(eid, cfg, hw, port=8080):
     """cfg is the resolved settings dict from optimizer.resolve. Returns the argument list, or None."""
     if eid == "basalt":
         return _basalt_command(cfg, hw, port)
+    if eid in serve_specs.SPECS:
+        spec = serve_specs.build(eid, cfg, hw, port)
+        _LAST_SPEC["v"] = spec
+        _LAST_ALIAS["v"] = spec.get("alias") or ""
+        return spec["args"]
     if eid == "ollama":
         exe = find_exe("ollama")
         if not exe:
@@ -183,9 +194,16 @@ def start(eid, cfg, hw, port=8080):
     logf = open(os.path.join(logdir, f"{eid}_server.log"), "ab")
     cwd = os.path.dirname(os.path.dirname(args[0])) if eid == "basalt" else None   # Basalt runs in its own folder
     env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{port}") if eid == "ollama" else None
+    spec = _LAST_SPEC["v"] if eid in serve_specs.SPECS else {}
+    if spec:
+        cwd = spec.get("cwd") or cwd
+        env = dict(os.environ, **(spec.get("env") or {}))
     p = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, cwd=cwd, env=env)
     st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time(),
-          "alias": _LAST_ALIAS["v"] if eid == "basalt" else ""}
+          "alias": _LAST_ALIAS["v"] if (eid == "basalt" or spec) else ""}
+    if spec:
+        st["ready"] = spec.get("ready") or serve_specs.OPENAI_READY
+        st["openai"] = spec.get("openai", True)
     with open(_state_file(), "w", encoding="utf-8") as f:
         json.dump(st, f)
     return st
@@ -208,6 +226,13 @@ def wait_ready(st, timeout=120):
     end = time.time() + timeout
     while time.time() < end:
         try:
+            for path in (st.get("ready") or []):
+                try:
+                    with urllib.request.urlopen(st["url"] + path, timeout=3) as r:
+                        if r.status == 200:
+                            return True
+                except Exception:
+                    continue
             with urllib.request.urlopen(st["url"] + ("/api/version" if st.get("engine") == "ollama" else "/health"), timeout=3) as r:
                 if r.status == 200:
                     if st.get("engine") == "basalt":   # Basalt answers early; "loaded" says the weights are ready
@@ -221,6 +246,11 @@ def wait_ready(st, timeout=120):
             return False
         time.sleep(1.5)
     return False
+
+
+def why_not(eid, runs=""):
+    """Plain reason an engine cannot be started from the Hub, or None."""
+    return serve_specs.why_not(eid, runs)
 
 
 def speed_test(st, n_predict=64):
@@ -240,10 +270,14 @@ def speed_test(st, n_predict=64):
         if n <= 0 or ns <= 0:
             raise RuntimeError("The server did not report a speed.")
         return {"tok_s": n / (ns / 1e9), "latency_ms": float(d.get("prompt_eval_duration") or 0) / 1e6}
-    if st.get("engine") == "basalt":
+    if st.get("engine") == "basalt" or (st.get("openai") and st.get("engine") in serve_specs.SPECS):
+        url = st["url"] + "/v1/chat/completions"
+        if st.get("openai"):   # warm-up so engines that load the model on the first request (llama-swap) are not timed while loading
+            warm = json.dumps({"model": st.get("alias") or "", "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 1}).encode()
+            urllib.request.urlopen(urllib.request.Request(url, data=warm, headers={"Content-Type": "application/json"}), timeout=600).read()
         body = json.dumps({"model": st.get("alias") or "", "messages": [{"role": "user", "content": "Write a short paragraph about the sea, the waves and the wind."}],
                            "max_tokens": n_predict, "temperature": 0.2, "reasoning_effort": "none"}).encode()
-        req = urllib.request.Request(st["url"] + "/v1/chat/completions", data=body, headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
         t0 = time.time()
         with urllib.request.urlopen(req, timeout=300) as r:
             d = json.loads(r.read().decode())

@@ -405,7 +405,10 @@ def section_html(e):
     def blk(h, t):
         return f"<h3 style='color:{ACCENT};margin-bottom:2px'>{h}</h3><p>{t}</p>"
     link = f"<p style='color:{DIM}'>Project page: {e['link']}</p>" if e.get("link") else ""
-    return (f"<h2>{e['name']}</h2><p><i>{e['short']}</i></p><p style='color:{DIM}'>Status: {engine_state(e)}</p>"
+    import launcher
+    why = launcher.why_not(e['id'], e.get('runs', ''))
+    start = (f"Start from the Hub: {why}" if why else "Start from the Hub: yes, use the Start button once a model is picked.") if not launcher.can_launch(e['id']) or why else "Start from the Hub: yes, use the Start button once a model is picked."
+    return (f"<h2>{e['name']}</h2><p><i>{e['short']}</i></p><p style='color:{DIM}'>Status: {engine_state(e)}<br>{start}</p>"
             + blk("How it works", e["how"]) + blk("Why use it", e["why"])
             + blk("Best for", e["best"]) + blk("When to use it", e["when"]) + link)
 

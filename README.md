@@ -1,4 +1,4 @@
-﻿# Engine Hub
+# Engine Hub
 
 A Windows tray program for people who run AI models on their own computer.
 It lists more than 50 local inference engines (llama.cpp, vLLM, Ollama, Strata, KoboldCpp and many more),
@@ -13,7 +13,7 @@ and lets you pick the active engine with a simple radio-style list.
 - Every engine page has a link to its project page, so you download from the source.
 - **Basalt** (NVIDIA Blackwell cards only, .basalt model files) has a one-click Start like llama.cpp: the Hub writes the Basalt config, picks the Blackwell card and waits until the weights are loaded. Cards before Blackwell (RTX 40 and older) are refused with a clear message.
 - **Updates:** Tools > Check engines for updates, Update the selected engine, Update all engines (winget, pip, git, GitHub releases, npm). Old versions are kept, nothing is deleted.
-- **Start only through the Hub:** the Hub switches off Windows startup for engines (Ollama, LM Studio, KoboldCpp and others) using the same switch as Task Manager > Startup. Turn it off in Tools if you do not want it. Ollama, llama.cpp and Basalt start and stop from the Hub.
+- **Start only through the Hub:** the Hub switches off Windows startup for engines (Ollama, LM Studio, KoboldCpp and others) using the same switch as Task Manager > Startup. Turn it off in Tools if you do not want it. Start and stop from the Hub: llama.cpp, Basalt, Ollama, KoboldCpp, llamafile and llama-swap (all tested with a real model), plus llama-cpp-python, LMDeploy, LitGPT, Modular MAX, TabbyAPI, mistral.rs and ik_llama.cpp once they are installed or built (their start commands are unit-tested). Every other engine page says in plain words why it has no Start button (a library, source code that must be built first, Linux-only, or started by another program such as Strata).
 - Linux-only engines are marked **[WSL]** and run inside Windows Subsystem for Linux (WSL2).
 - A Read aloud bar (Play/Pause, Stop, Restart) reads any explanation out loud.
 - Tooltips can be turned off in Settings. Logs have an off switch.
@@ -59,6 +59,7 @@ Early version. Apple-only engines are not listed yet.
 - Memory plan, Why this choice, Performance (estimated vs measured, each saved run improves the estimate).
 - MoE tab: only for mixture-of-experts models (grayed out otherwise): experts, shared experts, active size, where each part sits.
 - One-click Start/Stop for llama.cpp (including --n-cpu-moe for experts that do not fit).
+- Engines are described in `engine_hub/serve_specs.py` (start commands) and `engine_hub/launcher.py` (start, stop, health check, speed test).
 
 Support: support@asp-inc.ca - Feedback: feedback@asp-inc.ca
 

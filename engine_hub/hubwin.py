@@ -1124,8 +1124,8 @@ class Hub(QMainWindow):
     def start_engine(self):
         e = self.current()
         if not e or not launcher.can_launch(e["id"]):
-            QMessageBox.information(self, "Start", "This engine has no one-click start yet. llama.cpp, Basalt and Ollama have one today; "
-                                    "for the others the Hub records your choice."); return
+            why = launcher.why_not(e["id"], e.get("runs", "")) if e else None
+            QMessageBox.information(self, "Start", why or "This engine cannot be started from the Hub."); return
         if launcher.status().get("running"):
             QMessageBox.information(self, "Start", "An engine started by the Hub is already running. Stop it first."); return
         cfg = self.resolved_cfg(e["id"])

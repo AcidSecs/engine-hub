@@ -12,6 +12,8 @@ and lets you pick the active engine with a simple radio-style list.
 - **Manual mode** shows every engine with its status: installed, downloaded, not downloaded yet, WSL, or read only.
 - Every engine page has a link to its project page, so you download from the source.
 - **Basalt** (NVIDIA Blackwell cards only, .basalt model files) has a one-click Start like llama.cpp: the Hub writes the Basalt config, picks the Blackwell card and waits until the weights are loaded. Cards before Blackwell (RTX 40 and older) are refused with a clear message.
+- **Updates:** Tools > Check engines for updates, Update the selected engine, Update all engines (winget, pip, git, GitHub releases, npm). Old versions are kept, nothing is deleted.
+- **Start only through the Hub:** the Hub switches off Windows startup for engines (Ollama, LM Studio, KoboldCpp and others) using the same switch as Task Manager > Startup. Turn it off in Tools if you do not want it. Ollama, llama.cpp and Basalt start and stop from the Hub.
 - Linux-only engines are marked **[WSL]** and run inside Windows Subsystem for Linux (WSL2).
 - A Read aloud bar (Play/Pause, Stop, Restart) reads any explanation out loud.
 - Tooltips can be turned off in Settings. Logs have an off switch.

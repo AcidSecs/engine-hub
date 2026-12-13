@@ -12,7 +12,7 @@ from core import S, save_settings, log, ENGINES, BY_ID, engine_state, section_te
     hw_icon, Switch, TitleLabel, ReadAloud, ReadAloudBar, app_icon, setup_logging, crash_hook
 import moe
 import gpuusers
-import sysinfo, hwdetail, profiler, optimizer, executor, perf, launcher, skins, panels, dialogs
+import sysinfo, hwdetail, profiler, optimizer, executor, perf, launcher, skins, panels, dialogs, updater, autostart_guard
 from optimizer import QUESTIONS, choose_engine
 
 QUANTS = ["Q2_K", "Q3_K_M", "Q4_K_S", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "IQ4_XS", "FP8", "FP16", "BF16", "NVFP4", "MXFP4", "AWQ", "GPTQ"]
@@ -79,17 +79,43 @@ class RunWorker(QThread):
             self.done.emit({"job": self.job, "ok": False, "error": str(e)})
 
 
+class UpdWorker(QThread):
+    """Checks engines for newer versions, or updates them one after the other."""
+    done = Signal(object)
+    say = Signal(str)
+
+    def __init__(self, job, engines):
+        super().__init__(); self.job, self.engines = job, engines
+
+    def run(self):
+        out = []
+        try:
+            for e in self.engines:
+                if self.job == "check":
+                    self.say.emit(f"Checking {e['name']} for updates...")
+                    out.append(updater.check(e, C.ENGINE_ROOT))
+                else:
+                    self.say.emit(f"Updating {e['name']}...")
+                    ok, msg = updater.update(e, C.ENGINE_ROOT, lambda t, e=e: self.say.emit(f"{e['name']}: {t}"))
+                    out.append({"id": e["id"], "name": e["name"], "ok": ok, "msg": msg})
+        except Exception as ex:
+            log.exception("update worker failed"); out.append({"id": "", "name": "", "ok": False, "msg": str(ex)})
+        self.done.emit({"job": self.job, "res": out})
+
+
 class Hub(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Engine Hub"); self.setWindowIcon(app_icon()); self.setMinimumSize(820, 560); self.fit_to_screen()
         self.ra = ReadAloud(); self.tray_cb = None; self.hw = {}; self._loading = False
         self.worker = None; self.live = None; self.runner = None; self.cur_id = None; self._pick_after_hw = False
+        self.upd_info = {}; self.updw = None
         self._explain_html = ""; self._why = ""; self._scores = {}; self._mem_base = 0.0; self.vis = []
         self.build_menu()
         self.build_ui()
         QTimer.singleShot(200, self.detect_hardware)
         QTimer.singleShot(2500, self.who_refresh)
+        QTimer.singleShot(4000, self.guard_startup)
         self.timer = QTimer(self); self.timer.timeout.connect(self.live_refresh); self.timer.start(15000)
         if not S.get("welcomed") and "--nowelcome" not in sys.argv:
             QTimer.singleShot(1500, self.welcome)
@@ -147,6 +173,12 @@ class Hub(QMainWindow):
         self.act(t, "Check this setup", self.check_setup, "Ctrl+K")
         self.act(t, "Start the selected engine", self.start_engine)
         self.act(t, "Stop the engine the Hub started", self.stop_engine)
+        t.addSeparator()
+        self.act(t, "Check engines for updates", self.check_updates)
+        self.act(t, "Update the selected engine", self.update_selected)
+        self.act(t, "Update all engines", self.update_all)
+        self.m_guard = self.act(t, "Keep engines from starting with Windows (they start only here)", self.guard_toggled, checkable=True,
+                                checked=S.get("keep_engines_off_startup", True))
         t.addSeparator()
         self.act(t, "Open the engine folder", lambda: os.startfile(C.ENGINE_ROOT) if os.path.isdir(C.ENGINE_ROOT) else None)
         self.act(t, "Open the log folder", lambda: os.startfile(C.LOGS))
@@ -319,11 +351,12 @@ class Hub(QMainWindow):
         self.name_lab = QLabel(""); self.name_lab.setStyleSheet("font-size:24px;font-weight:700")
         self.pill = QLabel(""); self.pill.setStyleSheet(f"color:{C.GREEN};background:{C.INNER};border-radius:10px;padding:3px 12px")
         self.run_btn = QPushButton("▶  Start"); self.run_btn.clicked.connect(self.toggle_engine)
+        self.upd_btn = QPushButton("\u27f3  Update"); self.upd_btn.clicked.connect(self.update_selected); self.upd_btn.setVisible(False)
         self.use_btn = QPushButton("Use this engine"); self.use_btn.setObjectName("primary"); self.use_btn.clicked.connect(lambda: self.use_selected())
         self.open_btn = QPushButton("Project page"); self.open_btn.clicked.connect(self.open_link)
         self.name_lab.setMinimumWidth(1); self.pill.setMinimumWidth(1)
         head.addWidget(self.name_lab); head.addWidget(self.pill); head.addStretch()
-        head.addWidget(self.run_btn); head.addWidget(self.use_btn); head.addWidget(self.open_btn)
+        head.addWidget(self.upd_btn); head.addWidget(self.run_btn); head.addWidget(self.use_btn); head.addWidget(self.open_btn)
         v.addLayout(head)
         self.short_lab = QLabel(""); self.short_lab.setWordWrap(True); self.short_lab.setStyleSheet(f"color:{C.DIM};font-size:14px")
         v.addWidget(self.short_lab)
@@ -543,7 +576,8 @@ class Hub(QMainWindow):
         lay.addStretch()
         st = engine_state(e)
         good = st in ("installed", "downloaded", "set up in WSL")
-        sl = QLabel(st); sl.setStyleSheet(f"color:{C.GREEN if good else C.DIM};font-size:13px"); lay.addWidget(sl)
+        up = " \u00b7 update available" if self.upd_info.get(e["id"], {}).get("state") == "update available" else ""
+        sl = QLabel(st + up); sl.setStyleSheet(f"color:{C.GREEN if good else C.DIM};font-size:13px"); lay.addWidget(sl)
         return w
 
     def fill_list(self):
@@ -1062,7 +1096,17 @@ class Hub(QMainWindow):
         self.update_speed(); self.refresh_perf(); self.status.setText("Run saved")
 
     # ------------------------------------------------------------------ start, stop, test
+    def sync_update_button(self):
+        e = self.current()
+        ok = bool(e) and updater.can_update(e) and engine_state(e) in ("installed", "downloaded")
+        self.upd_btn.setVisible(ok)
+        if ok:
+            r = self.upd_info.get(e["id"], {})
+            self.upd_btn.setText("\u27f3  Update" + (f" to {r['latest']}" if r.get("state") == "update available" and r.get("latest") else ""))
+            self.upd_btn.setToolTip("Updates this engine to the newest version. The Hub never deletes the old one." if S.get("tooltips", True) else "")
+
     def sync_run_button(self):
+        self.sync_update_button()
         e = self.current()
         can = bool(e) and launcher.can_launch(e["id"])
         self.run_btn.setVisible(can)
@@ -1080,7 +1124,7 @@ class Hub(QMainWindow):
     def start_engine(self):
         e = self.current()
         if not e or not launcher.can_launch(e["id"]):
-            QMessageBox.information(self, "Start", "This engine has no one-click start yet. llama.cpp and Basalt have one today; "
+            QMessageBox.information(self, "Start", "This engine has no one-click start yet. llama.cpp, Basalt and Ollama have one today; "
                                     "for the others the Hub records your choice."); return
         if launcher.status().get("running"):
             QMessageBox.information(self, "Start", "An engine started by the Hub is already running. Stop it first."); return
@@ -1104,6 +1148,78 @@ class Hub(QMainWindow):
         self.status.setText(f"Starting {e['name']}... this can take a minute while the model loads")
         self.run_btn.setEnabled(False)
         self.runner = RunWorker("start", e["id"], cfg, self.hw, int(S.get("server_port", 8080))); self.runner.done.connect(self.on_run); self.runner.start()
+
+    # ------------------------------------------------------------------ updates and startup guard
+    def _updatable(self):
+        return updater.candidates(ENGINES, engine_state)
+
+    def check_updates(self):
+        if self.updw and self.updw.isRunning():
+            self.status.setText("An update job is already running"); return
+        self.updw = UpdWorker("check", self._updatable()); self.updw.say.connect(self.status.setText)
+        self.updw.done.connect(self.on_upd); self.updw.start()
+
+    def update_selected(self):
+        e = self.current()
+        if not e or not updater.can_update(e):
+            QMessageBox.information(self, "Update", "This engine has no automatic update. Open its project page to update it by hand."); return
+        self._start_update([e])
+
+    def update_all(self):
+        es = self._updatable()
+        if not es:
+            self.status.setText("No installed engine can be updated automatically"); return
+        if QMessageBox.question(self, "Update all engines", "Update " + ", ".join(e["name"] for e in es) + "?\n\n"
+                                "Engines the Hub started are stopped first. Old versions are kept.") != QMessageBox.Yes:
+            return
+        self._start_update(es)
+
+    def _start_update(self, es):
+        if self.updw and self.updw.isRunning():
+            self.status.setText("An update job is already running"); return
+        if launcher.status().get("running") and launcher.status().get("engine") in [e["id"] for e in es]:
+            launcher.stop(); self.sync_run_button()
+        for e in es:
+            if e["id"] == "ollama" and launcher._port_open(launcher.OLLAMA_PORT) and not launcher.status("ollama").get("running"):
+                QMessageBox.information(self, "Update", "Ollama is running outside the Hub. Quit it from its tray icon first, then update."); return
+        self.upd_btn.setEnabled(False)
+        self.updw = UpdWorker("update", es); self.updw.say.connect(self.status.setText)
+        self.updw.done.connect(self.on_upd); self.updw.start()
+
+    def on_upd(self, r):
+        self.upd_btn.setEnabled(True)
+        if r["job"] == "check":
+            for x in r["res"]:
+                self.upd_info[x["id"]] = x
+            n = sum(1 for x in r["res"] if x["state"] == "update available")
+            self.status.setText(f"{n} engine update(s) available" if n else "All checked engines are up to date")
+            self.fill_list(); self.sync_update_button()
+        else:
+            lines = [f"{x['name']}: " + ("done - " if x["ok"] else "FAILED - ") + x["msg"] for x in r["res"]]
+            self.status.setText("; ".join(lines)[:200])
+            QMessageBox.information(self, "Updates", "\n".join(lines))
+            for x in r["res"]:
+                if x["ok"]:
+                    self.upd_info.pop(x["id"], None)
+            self.fill_list(); self.sync_update_button()
+
+    def guard_startup(self, show=False):
+        try:
+            if not S.get("keep_engines_off_startup", True):
+                return
+            off = autostart_guard.switch_off_all()
+            if off:
+                log.info("engines switched off at Windows start: %s", off)
+                self.status.setText("Switched off Windows startup for: " + ", ".join(off))
+            elif show:
+                self.status.setText("No engine starts with Windows")
+        except Exception:
+            log.exception("autostart guard failed")
+
+    def guard_toggled(self, on):
+        self.set_flag("keep_engines_off_startup", on)
+        if on:
+            self.guard_startup(show=True)
 
     def stop_engine(self):
         if launcher.stop():

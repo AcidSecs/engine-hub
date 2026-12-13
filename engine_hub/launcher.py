@@ -7,7 +7,8 @@ import os, json, time, shutil, subprocess, urllib.request, urllib.error
 
 NO_WINDOW = 0x08000000
 DATA = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "EngineHub")
-LAUNCHABLE = {"llama_cpp", "basalt"}
+LAUNCHABLE = {"llama_cpp", "basalt", "ollama"}
+OLLAMA_PORT = 11434
 _LAST_ALIAS = {"v": ""}
 
 
@@ -44,6 +45,12 @@ def _basalt_dir():
 
 
 def find_exe(eid):
+    if eid == "ollama":
+        p = shutil.which("ollama")
+        if p:
+            return p
+        cand = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
+        return cand if os.path.isfile(cand) else None
     if eid == "basalt":
         d = _basalt_dir()
         return os.path.join(d, "bin", "basalt.exe") if d else None
@@ -90,10 +97,26 @@ def _basalt_command(cfg, hw, port):
     return [exe, "serve", "--config", cpath, "--python", py]
 
 
+def _port_open(port):
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
 def build_command(eid, cfg, hw, port=8080):
     """cfg is the resolved settings dict from optimizer.resolve. Returns the argument list, or None."""
     if eid == "basalt":
         return _basalt_command(cfg, hw, port)
+    if eid == "ollama":
+        exe = find_exe("ollama")
+        if not exe:
+            raise RuntimeError("Ollama was not found. Install Ollama first.")
+        if _port_open(OLLAMA_PORT):
+            raise RuntimeError("Ollama is already running (not started by the Hub). Quit it from its tray icon, then press Start here.")
+        return [exe, "serve"]
     if eid != "llama_cpp":
         return None
     exe = find_exe(eid)
@@ -151,13 +174,16 @@ def start(eid, cfg, hw, port=8080):
     s = status()
     if s.get("running"):
         raise RuntimeError("An engine started by the Hub is already running. Stop it first.")
+    if eid == "ollama":
+        port = OLLAMA_PORT
     args = build_command(eid, cfg, hw, port)
     if args is None:
         raise RuntimeError("This engine has no one-click launcher yet.")
     logdir = os.path.join(DATA, "logs"); os.makedirs(logdir, exist_ok=True)
     logf = open(os.path.join(logdir, f"{eid}_server.log"), "ab")
     cwd = os.path.dirname(os.path.dirname(args[0])) if eid == "basalt" else None   # Basalt runs in its own folder
-    p = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, cwd=cwd)
+    env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{port}") if eid == "ollama" else None
+    p = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, cwd=cwd, env=env)
     st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time(),
           "alias": _LAST_ALIAS["v"] if eid == "basalt" else ""}
     with open(_state_file(), "w", encoding="utf-8") as f:
@@ -182,7 +208,7 @@ def wait_ready(st, timeout=120):
     end = time.time() + timeout
     while time.time() < end:
         try:
-            with urllib.request.urlopen(st["url"] + "/health", timeout=3) as r:
+            with urllib.request.urlopen(st["url"] + ("/api/version" if st.get("engine") == "ollama" else "/health"), timeout=3) as r:
                 if r.status == 200:
                     if st.get("engine") == "basalt":   # Basalt answers early; "loaded" says the weights are ready
                         if json.loads(r.read().decode() or "{}").get("loaded"):
@@ -200,6 +226,20 @@ def wait_ready(st, timeout=120):
 def speed_test(st, n_predict=64):
     """Ask the running server for a short answer and read its own timings.
     Returns {'tok_s', 'latency_ms'} or raises."""
+    if st.get("engine") == "ollama":
+        with urllib.request.urlopen(st["url"] + "/api/tags", timeout=10) as r:
+            models = [m["name"] for m in json.loads(r.read().decode()).get("models", [])]
+        if not models:
+            raise RuntimeError("Ollama has no model yet. Pull one first (ollama pull <name>).")
+        body = json.dumps({"model": models[0], "prompt": "Write a short paragraph about the sea, the waves and the wind.",
+                           "stream": False, "options": {"num_predict": n_predict, "temperature": 0.2}}).encode()
+        req = urllib.request.Request(st["url"] + "/api/generate", data=body, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as r:
+            d = json.loads(r.read().decode())
+        n, ns = int(d.get("eval_count") or 0), int(d.get("eval_duration") or 0)
+        if n <= 0 or ns <= 0:
+            raise RuntimeError("The server did not report a speed.")
+        return {"tok_s": n / (ns / 1e9), "latency_ms": float(d.get("prompt_eval_duration") or 0) / 1e6}
     if st.get("engine") == "basalt":
         body = json.dumps({"model": st.get("alias") or "", "messages": [{"role": "user", "content": "Write a short paragraph about the sea, the waves and the wind."}],
                            "max_tokens": n_predict, "temperature": 0.2, "reasoning_effort": "none"}).encode()

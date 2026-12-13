@@ -141,6 +141,29 @@ def app_icon():
     return ic
 
 
+APP_ID = "VectorNine.EngineHub.1"
+
+
+def set_taskbar_identity(hwnd):
+    """Tell Windows how to relaunch Engine Hub and which icon to show, so a pinned taskbar
+    button keeps the Engine Hub icon instead of falling back to the Python icon.
+    Needs the optional pywin32 package; silently does nothing without it."""
+    try:
+        from win32com.propsys import propsys, pscon
+        store = propsys.SHGetPropertyStoreForWindow(int(hwnd), propsys.IID_IPropertyStore)
+        pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        if not os.path.isfile(pyw):
+            pyw = sys.executable
+        app = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.py")
+        store.SetValue(pscon.PKEY_AppUserModel_ID, propsys.PROPVARIANTType(APP_ID))
+        store.SetValue(pscon.PKEY_AppUserModel_RelaunchCommand, propsys.PROPVARIANTType('"%s" "%s"' % (pyw, app)))
+        store.SetValue(pscon.PKEY_AppUserModel_RelaunchDisplayNameResource, propsys.PROPVARIANTType("Engine Hub"))
+        store.SetValue(pscon.PKEY_AppUserModel_RelaunchIconResource, propsys.PROPVARIANTType(asset("icon.ico") + ",0"))
+        store.Commit()
+    except Exception:
+        pass
+
+
 class GradientLabel(QLabel):
     """Title text painted with a blue to purple gradient, like the logo."""
     def __init__(self, text, size=30):

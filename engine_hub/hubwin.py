@@ -1264,6 +1264,7 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     launcher.init(C.DATA)
     win = Hub()
+    C.set_taskbar_identity(win.winId())
     tray = QSystemTrayIcon(app_icon(), app)
     menu = QMenu()
     act_info = QAction("Active: ", menu); act_info.setEnabled(False)

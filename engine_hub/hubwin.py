@@ -759,10 +759,13 @@ class Hub(QMainWindow):
         if not d:
             return
         self.gpu_snap = d["snap"]
-        html = gpuusers.explain_html(d["snap"], d["gpus"], C.DIM)
-        self._who_html = (("<b>Using the video memory right now</b><br>" + html) if html else
+        html = gpuusers.compact_html(d["snap"], d["gpus"], C.DIM)
+        self._who_html = (html if html else
                           f"<span style='color:{C.DIM}'>No video memory numbers found for the cards.</span>")
         self.gpu_who.setText(self._who_html)
+        full = gpuusers.explain_html(d["snap"], d["gpus"], C.DIM)
+        if full:
+            self.gpu_who.setToolTip("<div style='max-width:760px'>" + full + "</div>")
         self.refresh_plan()
 
     def on_live(self, d):
@@ -918,6 +921,13 @@ class Hub(QMainWindow):
             sn = next((s for s in self.gpu_snap if s["card"] == r["n"] - 1), None)
             names = sorted({q["name"] for q in sn["programs"]}) if sn else []
             r["other_label"] = ", ".join(names) if names else "other programs"
+            cs = gpuusers.card_split(self.gpu_snap, r["n"] - 1) if sn else None
+            if cs and not p.get("model_gb"):
+                # nothing picked yet: show what the running engine really holds, in the model / context / overhead colours
+                r["model"], r["ctx"], r["runtime"], r["other"] = cs["model"], cs["ctx"], cs["runtime"], cs["other"]
+                r["run_label"] = (cs["label"] + " running (" + ("measured" if cs["measured"] else "estimated") + ")") if cs["label"] else ""
+                r["other_label"] = "other programs"
+                r["free"] = max(r["total"] - cs["model"] - cs["ctx"] - cs["runtime"] - cs["other"], 0.0)
         self.budget.set_plan(p)
         if not p or not p["rows"]:
             self.plan_sum.setText("No graphics card with memory numbers was found."); return

@@ -310,3 +310,63 @@ def explain_html(snap, gpus, dim="#8aa0c0"):
                    ". The engine does not record which chat or session sent each request.")
         lines.append(" ".join(who))
     return "<br>".join(lines)
+
+
+def _totals(snap):
+    t = {}
+    for s in snap:
+        for q in s["programs"]:
+            t[q["pid"]] = t.get(q["pid"], 0.0) + q["gb"]
+    return t
+
+
+def card_split(snap, card):
+    """For the bars: what the programs on one card hold, split into weights / context / overhead.
+    Returns dict(model, ctx, runtime, other, label, measured) in GB, or None when nothing runs there."""
+    sn = next((s for s in snap if s["card"] == card), None)
+    if not sn or not sn["programs"]:
+        return None
+    totals = _totals(snap)
+    model = ctx = over = other = 0.0
+    names, measured = [], True
+    for p in sn["programs"]:
+        p["total_gb"] = totals.get(p["pid"], p["gb"])
+        share = p["gb"] / p["total_gb"] if p["total_gb"] else 1.0
+        r = _split_for(p, card, share)
+        if r:
+            model += r[0]; ctx += r[1]; over += r[2]
+            measured = measured and r[3].startswith("measured")
+            names.append(p["name"])
+        else:
+            other += p["gb"]
+    return {"model": model, "ctx": ctx, "runtime": over, "other": other,
+            "label": ", ".join(sorted(set(names))), "measured": measured}
+
+
+def compact_html(snap, gpus, dim="#8aa0c0"):
+    """Short text for the top of the page: one line per card and one line on whether anything uses the engine.
+    The long version (explain_html) goes in the tooltip."""
+    import time
+    if not snap:
+        return ""
+    lines, who = [], []
+    for s in snap:
+        g = gpus[s["card"]] if s["card"] < len(gpus) else {}
+        b = s.get("busy")
+        state = "" if b is None else (" · <span style='color:#ffb347'>idle</span>" if b == 0 else f" · busy {b}%")
+        progs = ", ".join(sorted({q["name"] for q in s["programs"]})) or "no program"
+        mdl = ", ".join(sorted({q["model"] for q in s["programs"] if q["model"]}))
+        lines.append(f"<b>GPU {s['card'] + 1}</b> {g.get('name', '')}: {s['used_gb']:.1f} of {g.get('total_gb', 0):.1f} GB · {progs}"
+                     + (f" · {mdl}" if mdl else "") + state)
+        for q in s["programs"]:
+            info = q.get("info") or {}
+            if "busy" in info and q["pid"] not in [w[0] for w in who]:
+                if info["busy"] or info.get("queued"):
+                    t = "in use right now"
+                else:
+                    lr = info.get("last_request")
+                    t = "nothing is using it" + (f" (last request {_ago(time.time() - lr)} ago)" if lr else "")
+                who.append((q["pid"], f"<b>{q['name']}</b>: {t}"))
+    if who:
+        lines.append(" · ".join(w[1] for w in who))
+    return "<br>".join(lines)

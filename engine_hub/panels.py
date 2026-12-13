@@ -220,7 +220,7 @@ class Budget(QWidget):
         if not self.plan or not self.plan["rows"]:
             p.setPen(QColor(C.DIM)); p.drawText(0, y + 20, "No graphics card with memory numbers found."); return
         for r in self.plan["rows"]:
-            p.setPen(QColor(C.TEXT)); p.drawText(0, y + 12, f"GPU {r['n']}  {r['name']}")
+            p.setPen(QColor(C.TEXT)); p.drawText(0, y + 12, f"GPU {r['n']}  {r['name']}" + (f"   ·   {r['run_label']}" if r.get("run_label") else ""))
             p.setPen(QColor(C.DIM))
             free = r["free"]
             p.drawText(0, y + 28, f"{r['total']:.1f} GB total   ·   {r.get('other_label', 'other programs')} {r['other']:.1f}   ·   model {r['model']:.1f}   ·   "

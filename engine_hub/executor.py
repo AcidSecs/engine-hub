@@ -70,12 +70,29 @@ def _last_score(eid):
     return None
 
 
-def record_measurement(eid, tok_s, note=""):
-    """Store a measured speed next to the score the Optimizer gave that engine at the time."""
+def record_measurement(eid, tok_s, note="", model="", est_tok_s=None, mem_gb=None, latency_ms=None, est_mem_gb=None):
+    """Store a measured run next to what the Hub expected: speed, memory used and delay before the first word."""
     row = {"time": _now(), "engine": eid, "tokens_per_second": float(tok_s),
-           "predicted_score": _last_score(eid), "note": note}
+           "predicted_score": _last_score(eid), "note": note, "model": model,
+           "est_tok_s": est_tok_s, "mem_gb": mem_gb, "est_mem_gb": est_mem_gb, "latency_ms": latency_ms}
     _append(MEASURED, row)
     return row
+
+
+def measurements(eid=None):
+    """All saved runs, oldest first. Optionally only one engine."""
+    rows = _read_lines(MEASURED)
+    return [r for r in rows if (eid is None or r.get("engine") == eid)]
+
+
+def calibration(eid=None):
+    """How the Hub's speed estimate compares with reality: average of measured / estimated over saved runs
+    that had an estimate. 1.0 means the estimate was right. Returns (factor or None, runs counted)."""
+    ratios = [r["tokens_per_second"] / r["est_tok_s"] for r in measurements(eid)
+              if r.get("est_tok_s") and r.get("tokens_per_second")]
+    if not ratios:
+        return None, 0
+    return sum(ratios) / len(ratios), len(ratios)
 
 
 def last_measured(eid):

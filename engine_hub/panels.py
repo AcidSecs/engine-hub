@@ -9,6 +9,10 @@ import core as C
 def gpu_chip(size, tp, pp, enabled=True):
     """A graphics-card picture. Fill colour: tensor = mint, pipeline = amber, both = a diagonal split of both,
     neither = grey. Same colours in every skin so the legend always matches."""
+    import look
+    _pm = look.gpu_picture(size, tp, pp, enabled)
+    if _pm is not None:
+        return _pm
     w = int(size * 1.5); h = size
     pm = QPixmap(w, h); pm.fill(Qt.transparent)
     p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing)

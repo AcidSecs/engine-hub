@@ -348,6 +348,11 @@ def set_startup(on):
 
 # ------------------------------------------------------------------ window
 def build_style(zoom=1.0):
+    import look
+    return _build_style_base(zoom) + look.extra_qss(sys.modules[__name__], zoom)
+
+
+def _build_style_base(zoom=1.0):
     """The whole-window style sheet for the current skin. zoom scales every font size."""
     def z(n):
         return max(int(round(n * zoom)), 8)
@@ -418,6 +423,10 @@ def section_html(e):
 
 # ------------------------------------------------------------------ small drawing helpers
 def hw_icon(kind, size=40, color="#3fd0ff"):
+    import look
+    _pic = look.kind_icon(kind, size)
+    if _pic is not None:
+        return _pic
     pm = QPixmap(size, size); pm.fill(Qt.transparent)
     p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing)
     pen = QPen(QColor(color), max(size / 20.0, 1.6)); pen.setCapStyle(Qt.RoundCap); pen.setJoinStyle(Qt.RoundJoin)
@@ -485,18 +494,24 @@ class Switch(QAbstractButton):
 
 
 class TitleLabel(QWidget):
-    """'Engine' in white and 'Hub' in the blue to purple gradient."""
+    """'Engine Hub' in Fira Sans Black Italic with a light halo, in the skin's accent colour."""
     def __init__(self, size=56):
         super().__init__()
-        f = QFont("Bahnschrift SemiBold", 1); f.setPixelSize(size); f.setLetterSpacing(QFont.AbsoluteSpacing, 1)
-        self.f = f; fm = QFontMetrics(f)
-        self.w1 = fm.horizontalAdvance("Engine "); self.w2 = fm.horizontalAdvance("Hub")
-        self.setFixedSize(self.w1 + self.w2 + 10, fm.height() + 8)
+        import look
+        f = QFont(look.title_family(), 1); f.setPixelSize(size); f.setWeight(QFont.Black); f.setItalic(True)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 3)
+        self.f = f; fm = QFontMetrics(f); self.txt = "Engine Hub"
+        self.setFixedSize(fm.horizontalAdvance(self.txt) + 28, fm.height() + 12)
 
     def paintEvent(self, ev):
-        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setFont(self.f)
-        fm = QFontMetrics(self.f); base = 4 + fm.ascent()
-        p.setPen(QColor(TEXT)); p.drawText(2, base, "Engine ")
-        g = QLinearGradient(self.w1, 0, self.w1 + self.w2, 0)
-        g.setColorAt(0.0, QColor("#3fd0ff")); g.setColorAt(1.0, QColor("#b46bff"))
-        p.setPen(QPen(QBrush(g), 1)); p.drawText(2 + self.w1, base, "Hub")
+        from PySide6.QtGui import QPainterPath
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        fm = QFontMetrics(self.f); base = 6 + fm.ascent()
+        path = QPainterPath(); path.addText(14, base, self.f, self.txt)
+        acc = QColor(ACCENT)
+        for width, alpha in ((10, 22), (6, 40), (3, 70)):
+            c = QColor(acc); c.setAlpha(alpha)
+            pen = QPen(c, width); pen.setJoinStyle(Qt.RoundJoin); p.strokePath(path, pen)
+        g = QLinearGradient(0, 6, 0, 6 + fm.height())
+        g.setColorAt(0.0, acc.lighter(150)); g.setColorAt(0.55, acc); g.setColorAt(1.0, acc.darker(135))
+        p.fillPath(path, QBrush(g))

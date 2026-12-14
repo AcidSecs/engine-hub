@@ -81,7 +81,15 @@ def lab_installed():
 
 
 def lab_source():
-    """'engine_hub' or 'own_ollama' (what the lab's config says)."""
+    """'engine_hub' or 'own_ollama'. Two-way: when the lab is open its own answer wins (so a change made inside the lab shows up here),
+    otherwise the lab's config file is read."""
+    if port_open(LAB_PORT):
+        try:
+            v = str(_http_json("http://127.0.0.1:%d/api/model_source" % LAB_PORT, timeout=3).get("source", "")).lower()
+            if v in ("engine_hub", "own_ollama"):
+                return v
+        except Exception:
+            pass
     try:
         with open(LAB_CONFIG, "r", encoding="utf-8") as f:
             v = str(json.load(f).get("model_source", "own_ollama")).lower()
@@ -114,8 +122,33 @@ def set_lab_use_hub(on):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
         os.replace(tmp, LAB_CONFIG)
+    if on:
+        notes.append(lab_open_both())
     return ("Model Lab Recursive Learning now uses the model that Engine Hub is running." if on
             else "Model Lab Recursive Learning now uses its own model server again.") + (" " + " ".join(notes) if notes else "")
+
+
+def lab_open_both():
+    """'Use with Engine Hub' opens both programs: Engine Hub is the window you are in; the lab is started if it is not open (only this lab,
+    never the old Model Lab) and its page is opened in the browser."""
+    exe = os.path.join(LAB_DIR, "ModelLabRecursive.exe")
+    started = False
+    if not port_open(LAB_PORT):
+        if not os.path.isfile(exe):
+            return "The lab program was not found, so it could not be opened."
+        subprocess.Popen([exe], cwd=LAB_DIR, creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        started = True
+        for _ in range(40):
+            if port_open(LAB_PORT):
+                break
+            time.sleep(0.5)
+    if not port_open(LAB_PORT):
+        return "The lab is starting; open it from its own icon if its page does not appear."
+    try:
+        os.startfile("http://127.0.0.1:%d" % LAB_PORT)
+    except Exception:
+        pass
+    return "The lab was started and its page opened." if started else "The lab's page was opened."
 
 
 # ---------------------------------------------------------------- 2. ComfyUI

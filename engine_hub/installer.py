@@ -63,6 +63,15 @@ WSL_RECIPES = {   # id -> bash text run with the engine's venv created at ~/hub_
                  'partial-json-parser cupy-cuda13x xgrammar hypercorn psutil && uv pip install --python "$P" -e ~/hub_engines/lightllm/src --no-deps'),
     "lmdeploy": 'uv pip install --python "$P" lmdeploy',
     "modular_max": 'uv pip install --python "$P" modular --extra-index-url https://whl.modular.com/nightly/simple/ --prerelease allow',
+    # PolyStrata's own Linux installer (setup.sh) picks the right engine for the card; the Hub gets the source ready and the scripts runnable.
+    "polystrata_linux": ('[ -d ~/hub_engines/polystrata_linux/src/.git ] && git -C ~/hub_engines/polystrata_linux/src pull --ff-only || '
+                         'git clone https://github.com/simplexai-labs/PolyStrata ~/hub_engines/polystrata_linux/src; '
+                         'chmod +x ~/hub_engines/polystrata_linux/src/*.sh; test -f ~/hub_engines/polystrata_linux/src/setup.sh'),
+    # LoRAX: source plus its Python client; the launcher is built with Rust when cargo is there (installed through rustup when missing).
+    "lorax": ('[ -d ~/hub_engines/lorax/src/.git ] || git clone https://github.com/predibase/lorax ~/hub_engines/lorax/src; '
+              'uv pip install --python "$P" lorax-client; '
+              'command -v cargo >/dev/null 2>&1 || curl -sSf https://sh.rustup.rs | sh -s -- -y; . ~/.cargo/env; '
+              'cd ~/hub_engines/lorax/src && cargo install --path launcher --root ~/hub_engines/lorax/venv && test -x ~/hub_engines/lorax/venv/bin/lorax-launcher'),
     "ktransformers": 'uv pip install --python "$P" torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130; uv pip install --python "$P" ktransformers',
 }
 WSL_PYTHON = {"aphrodite": "3.13"}   # engines that need a different Python than 3.12

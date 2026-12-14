@@ -15,6 +15,8 @@ import gpuusers
 import installer
 import publish, usewhere, clients
 import connections
+import look
+from PySide6.QtGui import QFont
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QButtonGroup
 import sysinfo, hwdetail, profiler, optimizer, executor, perf, launcher, skins, panels, dialogs, updater, autostart_guard
@@ -248,28 +250,35 @@ class Hub(QMainWindow):
 
     def build_header(self, z):
         h = QHBoxLayout(); h.setSpacing(18)
-        pic = QLabel(); pm = QPixmap(asset("icon.png")) if os.path.isfile(asset("icon.png")) else glossy_icon(128)
-        pic.setPixmap(pm.scaled(92, 92, Qt.KeepAspectRatio, Qt.SmoothTransformation)); pic.setFixedSize(98, 98)
-        h.addWidget(pic)
-        col = QVBoxLayout(); col.setSpacing(2); col.addStretch()
-        col.addWidget(TitleLabel(int(40 * z)), 0, Qt.AlignLeft)
-        sub = QLabel("Universal Local AI Engine Manager"); sub.setStyleSheet("font-size:17px"); sub.setWordWrap(True); sub.setMaximumWidth(400)
-        tag = QLabel("The right engine. The best configuration. Automatically."); tag.setStyleSheet(f"font-size:13px;color:{C.DIM}"); tag.setWordWrap(True); tag.setMaximumWidth(400)
-        col.addWidget(sub); col.addWidget(tag); col.addStretch()
-        h.addLayout(col, 0)
+        left = QVBoxLayout(); left.setSpacing(4); left.setContentsMargins(0, 0, 0, 0)
+        pic = QLabel(); pic.setProperty("noglow", True)
+        src = asset("logo.png") if os.path.isfile(asset("logo.png")) else asset("icon.png")
+        pm = QPixmap(src) if os.path.isfile(src) else glossy_icon(256)
+        pic.setPixmap(pm.scaled(int(150 * z), int(150 * z), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        pic.setAlignment(Qt.AlignCenter)
+        left.addWidget(pic, 0, Qt.AlignHCenter)
+        left.addWidget(TitleLabel(int(44 * z)), 0, Qt.AlignHCenter)
+        sub = QLabel("UNIVERSAL LOCAL AI ENGINE MANAGER"); sub.setAlignment(Qt.AlignCenter)
+        sf = sub.font(); sf.setLetterSpacing(QFont.AbsoluteSpacing, 2); sub.setFont(sf)
+        sub.setStyleSheet("font-size:15px;font-weight:600")
+        tag = QLabel("The right engine. The best configuration. Automatically."); tag.setAlignment(Qt.AlignCenter)
+        tag.setStyleSheet("font-size:13px")
+        left.addWidget(sub); left.addWidget(tag)
+        lw = QWidget(); lw.setLayout(left); lw.setFixedWidth(int(470 * z))
+        h.addWidget(lw, 0)
         h.addWidget(self.build_hw_card(), 1)
         return h
 
     def stat_wrap(self, kind, title, widget):
         w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(8, 2, 8, 2); h.setSpacing(10)
-        ic = QLabel(); ic.setPixmap(hw_icon(kind, 34, C.ACCENT)); ic.setFixedSize(36, 36); h.addWidget(ic, 0, Qt.AlignTop)
+        ic = QLabel(); ic.setPixmap(hw_icon(kind, 46, C.ACCENT)); ic.setFixedSize(48, 48); h.addWidget(ic, 0, Qt.AlignTop)
         col = QVBoxLayout(); col.setSpacing(2)
         t = QLabel(title); t.setStyleSheet(f"color:{C.DIM};font-size:12px")
         col.addWidget(t); col.addWidget(widget); col.addStretch(); h.addLayout(col, 1)
         return w
 
     def build_hw_card(self):
-        card = QFrame(); card.setObjectName("card"); card.setMinimumWidth(700)
+        card = look.Plate(S.get("skin"), skins.is_light(S.get("skin"))); card.setMinimumWidth(700)
         v = QVBoxLayout(card); v.setContentsMargins(16, 10, 16, 10); v.setSpacing(6)
         top = QHBoxLayout()
         self.dot = QLabel("●"); self.dot.setStyleSheet(f"color:{C.GREEN};font-size:16px")
@@ -406,7 +415,7 @@ class Hub(QMainWindow):
         self.studio.show_studio()
 
     def build_left(self):
-        card = QFrame(); card.setObjectName("card"); card.setMinimumWidth(300)
+        card = look.Plate(S.get("skin"), skins.is_light(S.get("skin"))); card.setMinimumWidth(300)
         v = QVBoxLayout(card); v.setContentsMargins(14, 12, 14, 12); v.setSpacing(8)
         top = QHBoxLayout()
         t = QLabel("Available Engines"); t.setStyleSheet("font-size:18px;font-weight:600")
@@ -453,7 +462,7 @@ class Hub(QMainWindow):
 
     def build_right(self):
         self.hints = []; self.bars = []
-        card = QFrame(); card.setObjectName("card")
+        card = look.Plate(S.get("skin"), skins.is_light(S.get("skin")))
         v = QVBoxLayout(card); v.setContentsMargins(16, 12, 16, 12); v.setSpacing(8)
         head = QHBoxLayout(); head.setSpacing(10)
         self.name_lab = QLabel(""); self.name_lab.setStyleSheet("font-size:24px;font-weight:700")
@@ -633,6 +642,8 @@ class Hub(QMainWindow):
             if "font-size" in orig:
                 w.setStyleSheet(re.sub(r"font-size:(\d+)px", lambda m: f"font-size:{max(int(round(int(m.group(1)) * z)), 8)}px", orig))
         self.z_box.blockSignals(True); self.z_box.setValue(int(S.get("zoom", 100))); self.z_box.blockSignals(False)
+        _light = skins.is_light(S.get("skin"))
+        look.apply_glow(self.centralWidget(), _light); look.style_tabs(self.tabs.tabBar(), _light)
 
     def set_zoom(self, pct):
         pct = max(70, min(200, int(round(pct / 10.0) * 10)))
@@ -671,7 +682,7 @@ class Hub(QMainWindow):
     # ------------------------------------------------------------------ engine list
     def make_row(self, e):
         w = QWidget(); w.setAttribute(Qt.WA_TranslucentBackground)
-        lay = QHBoxLayout(w); lay.setContentsMargins(10, 2, 10, 2); lay.setSpacing(10)
+        lay = QHBoxLayout(w); lay.setContentsMargins(8, 0, 8, 0); lay.setSpacing(6)
         info = e["runs"] == "info"
         active = (e["id"] == S.get("active")) and not info
         radio = QLabel("◉" if active else ("○" if not info else "·"))
@@ -689,7 +700,21 @@ class Hub(QMainWindow):
         good = st in ("installed", "downloaded", "set up in WSL")
         up = " \u00b7 update available" if self.upd_info.get(e["id"], {}).get("state") == "update available" else ""
         sl = QLabel(st + up); sl.setStyleSheet(f"color:{C.GREEN if good else C.DIM};font-size:13px"); lay.addWidget(sl)
+        word, tip = self.action_for(e)
+        if word == "Update" and self.upd_info.get(e["id"], {}).get("state") != "update available" and updater.kind(e) != "wslpip":
+            word = ""     # only offer Update in the row when a newer version is known
+        if word:
+            rb = QPushButton(word); rb.setObjectName("rowact"); rb.setProperty("act", word.lower().replace(" ", "_"))
+            rb.setToolTip(tip if S.get("tooltips", True) else ""); rb.setCursor(Qt.PointingHandCursor)
+            rb.clicked.connect(lambda _=False, eid=e["id"], wd=word: self.row_action(eid, wd)); lay.addWidget(rb)
         return w
+
+    def row_action(self, eid, word):
+        row = next((i for i, x in enumerate(self.vis) if x["id"] == eid), None)
+        if row is None:
+            return
+        self.listw.setCurrentRow(row)
+        (self.update_selected if word == "Update" else self.install_selected)()
 
     def fill_list(self):
         cur_id = self.cur_id
@@ -697,7 +722,7 @@ class Hub(QMainWindow):
         self.vis = [e for e in ENGINES if S.get("show_info_engines", True) or e["runs"] != "info"]
         self.listw.blockSignals(True); self.listw.clear()
         for e in self.vis:
-            it = QListWidgetItem(); it.setSizeHint(QSize(0, 42)); self.listw.addItem(it)
+            it = QListWidgetItem(); it.setSizeHint(QSize(0, 38)); self.listw.addItem(it)
             self.listw.setItemWidget(it, self.make_row(e))
         row = next((i for i, e in enumerate(self.vis) if e["id"] == cur_id), 0)
         self.listw.setCurrentRow(row); self.listw.blockSignals(False)
@@ -1015,7 +1040,7 @@ class Hub(QMainWindow):
         d = moe.info(path)
         on = bool(d)
         self.tabs.setTabEnabled(TAB_MOE, on)
-        tip = "" if on else "Grayed out: the chosen model is not a mixture-of-experts (MoE) model."
+        tip = "" if on else "Grayed out until the chosen model is a mixture-of-experts (MoE) model."
         self.tabs.setTabToolTip(TAB_MOE, tip if S.get("tooltips", True) else "")
         if not on:
             self.moe_view.clear()
@@ -1209,10 +1234,27 @@ class Hub(QMainWindow):
     # ------------------------------------------------------------------ start, stop, test
     def sync_install_button(self):
         e = self.current()
-        ok = bool(e) and installer.can_install(e["id"]) and engine_state(e) not in ("installed", "downloaded", "set up in WSL", "read only")
+        label, tip = self.action_for(e)
+        ok = label in ("Download", "Install", "Set up in WSL")
         self.inst_btn.setVisible(ok)
         if ok:
-            self.inst_btn.setToolTip("Installs this engine for you (it can take several minutes). Nothing is deleted." if S.get("tooltips", True) else "")
+            self.inst_btn.setText({"Download": "\u2b07  Download", "Install": "\u2699  Install", "Set up in WSL": "\u25a3  Set up in WSL"}[label])
+            self.inst_btn.setToolTip(tip if S.get("tooltips", True) else "")
+
+    def action_for(self, e):
+        """(button word, tooltip) for an engine: Download = not downloaded, Install = downloaded, Update = installed, Set up in WSL = WSL engine not set up."""
+        if not e or not installer.can_install(e["id"]):
+            return ("Update", "") if e and updater.can_update(e) and engine_state(e) in ("installed", "set up in WSL") else ("", "")
+        st = engine_state(e)
+        if st == "not downloaded yet":
+            return "Download", "Downloads this engine and sets it up for you (it can take several minutes). Nothing is deleted."
+        if st == "downloaded":
+            return "Install", "This engine is downloaded but not installed yet. Installs it for you. Nothing is deleted."
+        if st == "WSL - not set up yet":
+            return "Set up in WSL", "Sets this engine up inside WSL (Ubuntu) for you. It can take several minutes. Nothing is deleted."
+        if st in ("installed", "set up in WSL") and updater.can_update(e):
+            return "Update", "Updates this engine to the newest version. The Hub never deletes the old one."
+        return "", ""
 
     def install_selected(self):
         e = self.current()
@@ -1230,7 +1272,7 @@ class Hub(QMainWindow):
     def sync_update_button(self):
         self.sync_install_button()
         e = self.current()
-        ok = bool(e) and updater.can_update(e) and engine_state(e) in ("installed", "downloaded")
+        ok = bool(e) and updater.can_update(e) and engine_state(e) in ("installed", "set up in WSL")
         self.upd_btn.setVisible(ok)
         if ok:
             r = self.upd_info.get(e["id"], {})

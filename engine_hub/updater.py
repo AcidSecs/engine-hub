@@ -10,7 +10,9 @@ Nothing here ever deletes anything. Old release folders stay where they are."""
 import os, re, sys, json, subprocess, shutil, zipfile, urllib.request, time
 
 NO_WINDOW = 0x08000000
-SPECIAL = {"ollama": "winget:Ollama.Ollama"}      # engines whose catalog entry says only "installed"
+SPECIAL = {"ollama": "winget:Ollama.Ollama", "vllm": "wslpip:vllm"}   # vllm lives in a WSL venv, never in Windows Python
+WSL_VENVS = {"vllm": "~/wsl_vllm_env"}
+WSL_DISTRO = "Ubuntu"      # engines whose catalog entry says only "installed"
 UA = {"User-Agent": "EngineHub-updater"}
 
 
@@ -29,7 +31,7 @@ def target(e):
 
 
 def can_update(e):
-    return kind(e) in ("winget", "pip", "git", "github-release", "npm")
+    return kind(e) in ("winget", "pip", "wslpip", "git", "github-release", "npm")
 
 
 def _run(cmd, timeout=120, cwd=None):
@@ -41,6 +43,15 @@ def _run(cmd, timeout=120, cwd=None):
         return 127, "program not found: " + str(cmd[0])
     except subprocess.TimeoutExpired:
         return 124, "timed out"
+
+
+def _wsl(sh, timeout=120):
+    return _run(["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", sh], timeout)
+
+
+def _wsl_pip_version(venv, pkg):
+    rc, out = _wsl(f'{venv}/bin/python -m pip show {pkg} 2>/dev/null | sed -n "s/^Version: //p"', 90)
+    return out.strip().splitlines()[-1].strip() if rc == 0 and out.strip() else ""
 
 
 def _get_json(url, timeout=20):
@@ -142,6 +153,13 @@ def check(e, root):
             r["installed"] = md.version(name)
             r["latest"] = _get_json(f"https://pypi.org/pypi/{name}/json")["info"]["version"]
             r["state"] = "update available" if newer(r["latest"], r["installed"]) else "up to date"
+        elif k == "wslpip":
+            venv = WSL_VENVS.get(e["id"], "~/hub_engines/%s/venv" % e["id"])
+            r["installed"] = _wsl_pip_version(venv, t)
+            if not r["installed"]:
+                r["state"] = "cannot check"; r["note"] = "not found in the WSL environment"; return r
+            r["latest"] = _get_json(f"https://pypi.org/pypi/{t}/json")["info"]["version"]
+            r["state"] = "update available" if newer(r["latest"], r["installed"]) else "up to date"
         elif k == "github-release":
             d = _get_json(f"https://api.github.com/repos/{t}/releases/latest")
             r["latest"] = str(d.get("tag_name", "")).lstrip("v")
@@ -207,6 +225,11 @@ def update(e, root, say=lambda s: None):
         if k == "pip":
             rc, out = _run([sys.executable, "-m", "pip", "install", "-U", t], 900)
             return rc == 0, ("updated" if rc == 0 else out.strip().splitlines()[-1])
+        if k == "wslpip":
+            venv = WSL_VENVS.get(e["id"], "~/hub_engines/%s/venv" % e["id"])
+            say("updating inside WSL")
+            rc, out = _wsl(f'(command -v uv >/dev/null && uv pip install --python {venv}/bin/python -U {t}) || {venv}/bin/python -m pip install -U {t}', 1800)
+            return rc == 0, ("updated" if rc == 0 else (out.strip().splitlines() or ["WSL update failed"])[-1])
         if k == "git":
             folder = os.path.join(root, e["id"])
             rc, out = _run(["git", "-C", folder, "pull", "--ff-only"], 300)

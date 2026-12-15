@@ -34,9 +34,46 @@ _MODEL = re.compile(r"""(?:--pack|--model-path|--model|-m|--gguf)(?:=|\s+)("[^"]
 _SIZE_CACHE = {}
 
 
+def _run_linux():
+    """Same answer as the Windows script, built from nvidia-smi and /proc: {'p': programs on cards, 'a': cards, 'procs': program details}.
+    A card's 'luid' here is its nvidia-smi UUID."""
+    def smi(q):
+        try:
+            r = subprocess.run(["nvidia-smi", q, "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=20)
+            return [[c.strip() for c in ln.split(",")] for ln in r.stdout.splitlines() if ln.strip()] if r.returncode == 0 else []
+        except Exception:
+            return []
+    cards = [{"luid": r[0], "mb": int(float(r[1]))} for r in smi("--query-gpu=uuid,memory.used") if len(r) >= 2]
+    progs, procs = [], {}
+    for r in smi("--query-compute-apps=gpu_uuid,pid,used_memory"):
+        try:
+            u, pid, mb = r[0], int(r[1]), int(float(r[2]))
+        except (ValueError, IndexError):
+            continue
+        if mb < 20:
+            continue
+        progs.append({"pid": pid, "luid": u, "mb": mb})
+        try:
+            cmd = open("/proc/%d/cmdline" % pid, "rb").read().replace(b"\x00", b" ").decode("utf-8", "replace").strip()
+            ppid = int([l for l in open("/proc/%d/status" % pid) if l.startswith("PPid:")][0].split()[1])
+            rss = int([l for l in open("/proc/%d/status" % pid) if l.startswith("VmRSS:")][0].split()[1]) // 1024
+            try:
+                path = os.readlink("/proc/%d/exe" % pid)
+            except OSError:
+                path = ""
+            try:
+                pname = open("/proc/%d/comm" % ppid).read().strip()
+            except OSError:
+                pname = ""
+            procs[pid] = {"pid": pid, "name": os.path.basename(path) or cmd.split(" ")[0], "path": path, "cmd": cmd, "ram_mb": rss, "ppid": ppid, "pname": pname}
+        except Exception:
+            pass
+    return {"p": progs, "a": cards, "procs": list(procs.values())}
+
+
 def _run_ps():
-    if not plat.IS_WIN:      # per-program graphics memory comes from Windows counters; not available here yet
-        return {}
+    if not plat.IS_WIN:
+        return _run_linux() if plat.IS_LINUX else {}      # macOS has no NVIDIA cards to list
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SCRIPT],
                            capture_output=True, text=True, timeout=40,

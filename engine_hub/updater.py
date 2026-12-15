@@ -141,6 +141,8 @@ def check(e, root):
     k, t = kind(e), target(e)
     r = {"id": e["id"], "kind": k, "installed": "", "latest": "", "state": "manual", "note": ""}
     try:
+        if k == "winget" and not plat.IS_WIN:
+            r["state"] = "cannot check"; r["note"] = "winget exists only on Windows; update it with your system's package manager"; return r
         if k == "winget":
             rc, out = _run(["winget", "list", "--id", t, "--exact", "--accept-source-agreements"], 90)
             p = parse_winget(out, t)
@@ -218,6 +220,8 @@ def update(e, root, say=lambda s: None):
     """Updates one engine. Returns (ok, message). Stop the engine first if the Hub started it."""
     k, t = kind(e), target(e)
     try:
+        if k == "winget" and not plat.IS_WIN:
+            return False, "winget exists only on Windows; update it with your system's package manager"
         if k == "winget":
             rc, out = _run(["winget", "upgrade", "--id", t, "--exact", "--silent", "--accept-package-agreements",
                             "--accept-source-agreements"], 900)

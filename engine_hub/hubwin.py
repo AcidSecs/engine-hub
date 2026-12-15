@@ -986,7 +986,7 @@ class Hub(QMainWindow):
             kinds = (f"{cc['p']} performance (P) + {cc['e']} efficiency (E) cores" if cc.get("hybrid") else f"{cc['p']} cores")
             lines.append(f"<span style='color:{C.ACCENT}'>{kinds}</span>")
         self.cpu_val.setText("<br>".join(lines)); self.cpu_val.setStyleSheet("font-size:13px")
-        self.os_val.setText(h["os"] + (" (WSL ready)" if h.get("wsl") else ""))
+        self.os_val.setText(h["os"] + ((" (WSL ready)" if plat.IS_WIN else " (native Linux shell)") if h.get("wsl") else ""))
         self.paint_live()
         self.dimms.fill(d.get("ram_modules", []))
         st = h.get("storage") or {}

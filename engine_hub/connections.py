@@ -10,8 +10,9 @@
    automated = ComfyUI plus the Automated ComfyUI helper page (port 8790) are started hidden if needed.
 Only programs started here are ever stopped here. Nothing is deleted. The choices are kept in %APPDATA%\\EngineHub\\connections.json."""
 import json, os, re, socket, subprocess, sys, time, urllib.request, urllib.error
+import plat
 
-NO_WINDOW = 0x08000000
+from plat import NO_WINDOW
 DATA = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "EngineHub")
 FILE = os.path.join(DATA, "connections.json")
 
@@ -24,6 +25,8 @@ COMFY_PORT = 8188
 COMFY_DIR_WSL = "/mnt/b/B Drive/VHDX_Extras/ComfyUI"
 COMFY_OUT_DIRS = [os.path.join(AUTO_DIR, "outputs"), r"B:\B Drive\VHDX_Extras\ComfyUI\output"]
 PYW = r"C:\Users\soroo\AppData\Local\Programs\Python\Python312\pythonw.exe"
+if not os.path.isfile(PYW):
+    PYW = plat.gui_python()      # another PC, Linux or macOS: use the Python that runs the Hub
 MODES = ("none", "automated", "regular")
 MODE_WORDS = {"none": "No ComfyUI", "automated": "Automated ComfyUI", "regular": "Regular ComfyUI"}
 
@@ -68,11 +71,7 @@ def _http_json(url, data=None, timeout=4):
 def _pid_alive(pid):
     if not pid:
         return False
-    try:
-        out = subprocess.run(["tasklist", "/FI", "PID eq %d" % int(pid), "/NH"], capture_output=True, text=True, creationflags=NO_WINDOW, timeout=10).stdout
-        return str(int(pid)) in out
-    except Exception:
-        return False
+    return plat.pid_alive(pid)
 
 
 # ---------------------------------------------------------------- 1. Model Lab Recursive Learning
@@ -145,7 +144,7 @@ def lab_open_both():
     if not port_open(LAB_PORT):
         return "The lab is starting; open it from its own icon if its page does not appear."
     try:
-        os.startfile("http://127.0.0.1:%d" % LAB_PORT)
+        plat.open_path("http://127.0.0.1:%d" % LAB_PORT)
     except Exception:
         pass
     return "The lab was started and its page opened." if started else "The lab's page was opened."
@@ -179,7 +178,7 @@ def comfy_state():
 def _start_comfy(d):
     if port_open(COMFY_PORT):
         return "ComfyUI is already running."
-    cmd = ["wsl.exe", "-d", "Ubuntu", "-u", "soroosh82", "--", "bash", "-lc",
+    cmd = [*plat.wsl_prefix("Ubuntu", "soroosh82", "--"), "bash", "-lc",
            "export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%d; cd '%s' && ./venv/bin/python main.py --listen 127.0.0.1" % (comfy_gpu_index(), COMFY_DIR_WSL)]
     p = subprocess.Popen(cmd, creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     d.setdefault("started", {})["comfy"] = p.pid
@@ -200,9 +199,9 @@ def _start_auto(d):
 def _stop_started(d, key):
     pid = d.get("started", {}).get(key)
     if pid and _pid_alive(pid):
-        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW, timeout=20)
+        plat.kill_tree(pid)
         if key == "comfy":      # the ComfyUI python inside WSL, only because we started it
-            subprocess.run(["wsl.exe", "-d", "Ubuntu", "--exec", "/bin/bash", "-c", "pkill -f 'main.py --listen 127.0.0.1' || true"],
+            subprocess.run([*plat.wsl_prefix("Ubuntu", None, "--exec"), "/bin/bash", "-c", "pkill -f 'main.py --listen 127.0.0.1' || true"],
                            capture_output=True, creationflags=NO_WINDOW, timeout=30)
         d["started"].pop(key, None)
         return True

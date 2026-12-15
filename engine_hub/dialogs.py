@@ -1,4 +1,5 @@
 """Dialog windows for Engine Hub: Settings, About, saved profiles, first-run welcome, Auto Mode questions."""
+import plat
 import os, sys, json, platform, urllib.parse
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
@@ -21,7 +22,7 @@ def mailto(subject="Engine Hub feedback", extra="", to=None):
 
 
 def open_mail(subject="Engine Hub feedback", extra="", to=None):
-    os.startfile(mailto(subject, extra, to))
+    plat.open_path(mailto(subject, extra, to))
 
 
 def system_text(hw):
@@ -50,7 +51,7 @@ class AboutDialog(QDialog):
         row = QHBoxLayout(); v.addLayout(row)
         for text, fn in (("Send feedback", lambda: open_mail("Engine Hub feedback", "", C.FEEDBACK_EMAIL)),
                          ("Get support", lambda: open_mail("Engine Hub support")),
-                         ("Project page on GitHub", lambda: os.startfile(C.REPO_URL)),
+                         ("Project page on GitHub", lambda: plat.open_path(C.REPO_URL)),
                          ("Read the licence", self.licence)):
             b = QPushButton(text); b.clicked.connect(fn); row.addWidget(b)
         row2 = QHBoxLayout(); v.addLayout(row2)
@@ -61,9 +62,9 @@ class AboutDialog(QDialog):
     def licence(self):
         f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "LICENSE")
         if os.path.isfile(f):
-            os.startfile(f)
+            plat.open_path(f)
         else:
-            os.startfile(C.REPO_URL + "/blob/main/LICENSE")
+            plat.open_path(C.REPO_URL + "/blob/main/LICENSE")
 
     def copy_sys(self):
         QApplication.clipboard().setText(system_text(self.hw))
@@ -200,7 +201,7 @@ class SettingsDialog(QDialog):
 
         s = page("Support and data")
         check(s, "logs", "Write log files", "Plain text logs with no private content, kept for about 14 days.")
-        lb = QPushButton("Open log folder"); lb.clicked.connect(lambda: os.startfile(C.LOGS)); s.addWidget(lb)
+        lb = QPushButton("Open log folder"); lb.clicked.connect(lambda: plat.open_path(C.LOGS)); s.addWidget(lb)
         s.addWidget(QLabel(f"Support email (leave empty to use {C.SUPPORT_EMAIL})"))
         self.mail = QLineEdit(S.get("support_email", "")); s.addWidget(self.mail)
         row = QHBoxLayout(); s.addLayout(row)

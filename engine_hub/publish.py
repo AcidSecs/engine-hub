@@ -19,7 +19,8 @@ def _data_dir():
         import launcher
         return launcher.DATA
     except Exception:
-        return os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "EngineHub")
+        import plat
+        return plat.data_dir()
 
 
 def path():

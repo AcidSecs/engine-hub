@@ -12,7 +12,8 @@ import publish, connections
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
-DATA = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "EngineHub")
+import plat
+DATA = plat.data_dir()
 PERMS_FILE = os.path.join(DATA, "studio_perms.json")
 UNDO_DIR = os.path.join(DATA, "studio_undo")
 DEFAULT_SAVE = r"B:\B Drive\Engine_Hub_Studio_Files" if os.path.isdir("B:\\") else os.path.join(DATA, "Studio_Files")

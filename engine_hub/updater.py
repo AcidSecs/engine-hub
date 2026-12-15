@@ -8,8 +8,9 @@ Works from the 'get' field of each catalog entry:
   cargo:...   no automatic check (reported as manual)
 Nothing here ever deletes anything. Old release folders stay where they are."""
 import os, re, sys, json, subprocess, shutil, zipfile, urllib.request, time
+import plat
 
-NO_WINDOW = 0x08000000
+from plat import NO_WINDOW
 SPECIAL = {"ollama": "winget:Ollama.Ollama", "vllm": "wslpip:vllm"}   # vllm lives in a WSL venv, never in Windows Python
 WSL_VENVS = {"vllm": "~/wsl_vllm_env"}
 WSL_DISTRO = "Ubuntu"      # engines whose catalog entry says only "installed"
@@ -46,7 +47,7 @@ def _run(cmd, timeout=120, cwd=None):
 
 
 def _wsl(sh, timeout=120):
-    return _run(["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", sh], timeout)
+    return _run([*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", sh], timeout)
 
 
 def _wsl_pip_version(venv, pkg):
@@ -277,7 +278,7 @@ def _basalt_env(folder, say):
     rc, out = _run(["uv", "venv", ".venv", "--python", "3.12"], 300, cwd=folder)
     if rc != 0:
         return False, "uv venv failed: " + out.strip()[-120:]
-    rc, out = _run(["uv", "pip", "install", "-r", "requirements.txt", "--python", os.path.join(folder, ".venv", "Scripts", "python.exe")], 900, cwd=folder)
+    rc, out = _run(["uv", "pip", "install", "-r", "requirements.txt", "--python", plat.venv_python(folder)], 900, cwd=folder)
     return rc == 0, ("" if rc == 0 else "uv pip failed: " + out.strip()[-120:])
 
 

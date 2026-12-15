@@ -7,7 +7,8 @@ used memory, and reads each program's command line to find the model, the contex
 """
 import os, re, json, subprocess
 
-NO_WINDOW = 0x08000000
+import plat
+from plat import NO_WINDOW
 
 _SCRIPT = r"""
 $ErrorActionPreference='SilentlyContinue'
@@ -34,6 +35,8 @@ _SIZE_CACHE = {}
 
 
 def _run_ps():
+    if not plat.IS_WIN:      # per-program graphics memory comes from Windows counters; not available here yet
+        return {}
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SCRIPT],
                            capture_output=True, text=True, timeout=40,

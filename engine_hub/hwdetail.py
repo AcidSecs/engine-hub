@@ -3,7 +3,8 @@ every graphics card (NVIDIA, AMD, Intel, Moore Threads, Huawei) and which comput
 Read only, no windows, no changes. Reusable: call collect() and use the dict. Safe on non-Windows (returns empty parts)."""
 import os, re, json, ctypes, subprocess
 
-NO_WINDOW = 0x08000000
+import plat
+from plat import NO_WINDOW
 
 MAKERS = {"04CD": "G.Skill", "859B": "Crucial", "802C": "Micron", "80AD": "SK Hynix", "80CE": "Samsung",
           "CE00": "Samsung", "9801": "Kingston", "029E": "Corsair", "0198": "Kingston", "04F1": "Patriot",
@@ -37,7 +38,10 @@ def _maker(raw):
 
 
 def ram_modules():
-    """One entry per memory stick: slot, channel, size, type, speed, maker, kind (DIMM, UDIMM, SODIMM...)."""
+    """One entry per memory stick: slot, channel, size, type, speed, maker, kind (DIMM, UDIMM, SODIMM...).
+    Only Windows reports this without administrator rights, so Linux and macOS return an empty list."""
+    if not plat.IS_WIN:
+        return []
     script = ("Get-CimInstance Win32_PhysicalMemory | Select-Object Manufacturer,PartNumber,Capacity,Speed,"
               "ConfiguredClockSpeed,SMBIOSMemoryType,FormFactor,TypeDetail,DeviceLocator,BankLabel | "
               "ConvertTo-Json -Compress")
@@ -74,7 +78,16 @@ def ram_modules():
 
 
 def ram_now():
-    """(total_gb, free_gb) from Windows, or (0, 0)."""
+    """(total_gb, free_gb) from the operating system, or (0, 0)."""
+    if plat.IS_LINUX:
+        try:
+            t = open('/proc/meminfo').read()
+            tot = int(re.search(r'MemTotal:\s+(\d+)', t).group(1)); av = int(re.search(r'MemAvailable:\s+(\d+)', t).group(1))
+            return round(tot / 1024 ** 2, 1), round(av / 1024 ** 2, 1)
+        except Exception:
+            return 0.0, 0.0
+    if not plat.IS_WIN:
+        return 0.0, 0.0
     try:
         class MS(ctypes.Structure):
             _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
@@ -90,6 +103,9 @@ def ram_now():
 
 def cpu_cores():
     """{'p': performance cores, 'e': efficiency cores, 'threads': n, 'hybrid': bool} using Windows core data."""
+    if not plat.IS_WIN:
+        n = os.cpu_count() or 4
+        return {'p': max(n // 2, 1), 'e': 0, 'threads': n, 'hybrid': False}
     try:
         k = ctypes.windll.kernel32
         size = ctypes.c_ulong(0)
@@ -119,6 +135,10 @@ def cpu_cores():
 
 def cpus():
     """One entry per processor socket: name, cores, threads."""
+    if not plat.IS_WIN:
+        import sysinfo
+        d = sysinfo.detect_cpu_ram()
+        return [{'name': d['cpu'], 'cores': d['cores'], 'threads': d['threads'], 'mhz': 0}]
     script = ("Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors,"
               "MaxClockSpeed | ConvertTo-Json -Compress")
     try:
@@ -151,7 +171,11 @@ def _vendor(name):
 def all_gpus(nvidia):
     """Every graphics adapter. NVIDIA entries (from nvidia-smi) carry memory numbers; others only a name."""
     out = [dict(g, vendor="nvidia", n=i + 1) for i, g in enumerate(nvidia)]
-    rows = [x.strip() for x in _ps("Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }").splitlines() if x.strip()]
+    if plat.IS_WIN:
+        rows = [x.strip() for x in _ps("Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }").splitlines() if x.strip()]
+    else:
+        import sysinfo
+        rows = sysinfo.detect_other_gpus()
     for nm in rows:
         if re.search(r"nvidia|microsoft basic|remote|virtual|parsec|displaylink", nm, re.I):
             continue
@@ -165,7 +189,11 @@ def accelerators(gpus):
     CUDA = NVIDIA. ROCm/HIP = AMD. oneAPI = Intel. MUSA = Moore Threads. CANN = Huawei Ascend.
     Vulkan = any card when the Vulkan runtime (vulkan-1.dll) is installed."""
     res = {"CUDA": [], "ROCm": [], "oneAPI": [], "Vulkan": [], "MUSA": [], "CANN": []}
-    vk = os.path.exists(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "vulkan-1.dll"))
+    if plat.IS_WIN:
+        vk = os.path.exists(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "vulkan-1.dll"))
+    else:
+        import shutil, glob
+        vk = bool(shutil.which("vulkaninfo") or glob.glob("/usr/lib*/**/libvulkan.so*", recursive=True) or glob.glob("/usr/local/lib/libvulkan*"))
     for g in gpus:
         v = g.get("vendor")
         key = {"nvidia": "CUDA", "amd": "ROCm", "intel": "oneAPI", "moore": "MUSA", "huawei": "CANN"}.get(v)

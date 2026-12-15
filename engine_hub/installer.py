@@ -9,11 +9,12 @@ Recipe kinds:
   EXTRA         build recipes (cmake, cargo, npm, cl) registered below: id -> function(say) -> bool
 Command line:  python installer.py <engine id> [<engine id> ...]"""
 import os, sys, subprocess, shutil, time, tempfile
+import plat
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serve_specs as S
 
-NO_WINDOW = 0x08000000
+from plat import NO_WINDOW
 VS = r"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
 UV_FALLBACK = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages",
                            "astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe", "uv.exe")
@@ -104,13 +105,13 @@ def _run(cmd, say, cwd=None, env=None, shell=False):
 
 def venv_for(eid, say):
     d = os.path.join(S.engine_root(), "venvs", eid)
-    if not os.path.isfile(os.path.join(d, "Scripts", "python.exe")):
+    if not os.path.isfile(plat.venv_python_in(d)):
         uv = _uv()
         if not uv:
             raise RuntimeError("uv (the Python installer) was not found on this PC.")
         if _run([uv, "venv", "--python", "3.12", d], say) != 0:
             raise RuntimeError("Could not create the engine's Python folder.")
-    return os.path.join(d, "Scripts", "python.exe")
+    return plat.venv_python_in(d)
 
 
 def install_pip(eid, say):
@@ -160,7 +161,7 @@ def install_wsl(eid, say):
           'export PATH="$HOME/.local/bin:$PATH"; export CUDA_HOME=/usr/local/cuda-13.3; export PATH="$CUDA_HOME/bin:$PATH"; '
           'mkdir -p ~/hub_engines/%s; [ -x ~/hub_engines/%s/venv/bin/python ] || uv venv --python %s ~/hub_engines/%s/venv; '
           'P=~/hub_engines/%s/venv/bin/python; %s') % (eid, eid, py, eid, eid, body)
-    return _run(["wsl.exe", "-d", S.WSL_DISTRO, "--exec", "/bin/bash", "-lc", sh], say, env=dict(os.environ)) == 0
+    return _run([*plat.wsl_prefix(S.WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", sh], say, env=dict(os.environ)) == 0
 
 
 # programs that come as a ready-made Windows zip on GitHub: id -> (repo, pattern the file name must match)
@@ -267,7 +268,7 @@ def install_candle(say):
               'command -v cargo >/dev/null || { curl -sSf https://sh.rustup.rs | sh -s -- -y; export PATH="$HOME/.cargo/bin:$PATH"; }; '
               'mkdir -p "$HOME/hub_engines/candle"; cd "$CANDLE_SRC" && cargo build --release --example quantized-qwen2-instruct')
     env = dict(os.environ, CANDLE_SRC="/mnt/" + root[0].lower() + root[2:].replace("\\", "/"), WSLENV="CANDLE_SRC")
-    if _run(["wsl.exe", "-d", "Ubuntu", "-u", "soroosh82", "--exec", "/bin/bash", "-c", script], say, env=env) != 0:
+    if _run([*plat.wsl_prefix("Ubuntu", "soroosh82", "--exec"), "/bin/bash", "-c", script], say, env=env) != 0:
         return False
     return install_pip("candle", say)
 
@@ -298,7 +299,7 @@ def install_tgi(say):
           "docker pull ghcr.io/huggingface/text-generation-inference:latest-intel-cpu; "
           "printf 'FROM ghcr.io/huggingface/text-generation-inference:latest-intel-cpu\\nRUN pip install --no-cache-dir compressed-tensors==0.10.2\\n' > Dockerfile; "
           "docker build -t hub-tgi-cpu:fixed .")
-    return _run(["wsl.exe", "-d", S.WSL_DISTRO, "--exec", "/bin/bash", "-lc", sh], say, env=dict(os.environ)) == 0
+    return _run([*plat.wsl_prefix(S.WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", sh], say, env=dict(os.environ)) == 0
 
 
 def install_exllamav3(say):
@@ -308,7 +309,7 @@ def install_exllamav3(say):
     if not uv:
         say("uv was not found on this PC."); return False
     base = os.path.join(S.engine_root(), "venvs", "exllamav3")
-    py = os.path.join(base, "Scripts", "python.exe")
+    py = plat.venv_python_in(base)
     if not os.path.isfile(py) and _run([uv, "venv", "--python", "3.12", base], say) != 0:
         return False
     if _run([uv, "pip", "install", "--python", py, "torch==2.13.0", "--index-url", "https://download.pytorch.org/whl/cu132"], say) != 0:
@@ -342,6 +343,10 @@ EXTRA.update({"ik_llama_cpp": install_ik_llama, "bitnet_cpp": install_bitnet, "l
 
 
 def can_install(eid):
+    if not plat.IS_WIN:
+        # Windows-only recipes (Visual Studio builds, Windows release zips, winget) are not offered on Linux and macOS yet.
+        # The Linux recipes (WSL_RECIPES) run natively in bash there; plain pip recipes run as they are.
+        return eid in WSL_RECIPES or (eid in PIP_RECIPES and plat.IS_LINUX)
     return eid in PIP_RECIPES or eid in MSVC_PIP or eid in WSL_RECIPES or eid in EXTRA
 
 
@@ -351,7 +356,9 @@ def install(eid, say=print):
         return False, "This engine has no installer in the Hub."
     t0 = time.time()
     try:
-        if eid in EXTRA:
+        if not plat.IS_WIN and eid in WSL_RECIPES:
+            ok = install_wsl(eid, say)
+        elif eid in EXTRA:
             ok = EXTRA[eid](say)
         elif eid in PIP_RECIPES:
             ok = install_pip(eid, say)

@@ -1,7 +1,10 @@
-"""Keeps AI engines from starting with Windows, so they only start through Engine Hub.
+"""Keeps AI engines from starting with Windows (does nothing on Linux and macOS), so they only start through Engine Hub.
 It uses Windows' own StartupApproved switch (the same one Task Manager > Startup uses), so nothing is deleted
 and every entry can be switched back on in Task Manager. Engine Hub itself is never touched."""
-import os, winreg, struct, time
+import os, struct, time
+import plat
+if plat.IS_WIN:
+    import winreg
 
 # words that identify an engine program in a startup entry (lower case)
 ENGINE_WORDS = ("ollama", "lm studio", "lmstudio", "koboldcpp", "kobold", "llama-server", "llama.cpp", "llamafile", "vllm",
@@ -39,6 +42,8 @@ def _switch_off(subkey, name):
 def scan():
     """Every engine entry that Windows would start at login: [{'kind','name','command','on'}]."""
     found = []
+    if not plat.IS_WIN:      # Windows-only switch; Linux and macOS have no StartupApproved list
+        return found
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN) as k:
             i = 0

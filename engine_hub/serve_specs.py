@@ -5,6 +5,7 @@ Each engine has one small function that checks what it needs and returns a dict:
 A function raises RuntimeError with a plain sentence when something is missing, and the window shows that sentence.
 Nothing here deletes anything. Folders and files the Hub unpacks or copies are kept."""
 import os, sys, shutil, glob, zipfile, importlib.util, subprocess
+import plat
 
 OPENAI_READY = ["/health", "/v1/models"]
 
@@ -14,7 +15,7 @@ def engine_root():
         import core
         return core.ENGINE_ROOT
     except Exception:
-        return os.environ.get("ENGINE_HUB_ROOT") or r"B:\B Drive\AI_Engines"
+        return plat.default_engine_root()
 
 
 def py():
@@ -36,7 +37,7 @@ def has_module(name):
 
 def venv_py(eid):
     """Python of the engine's own folder (B:\\B Drive\\AI_Engines\\venvs\\<id>), or None when that folder does not exist."""
-    p = os.path.join(engine_root(), "venvs", eid, "Scripts", "python.exe")
+    p = plat.venv_python_in(os.path.join(engine_root(), "venvs", eid))
     return p if os.path.isfile(p) else None
 
 
@@ -51,7 +52,7 @@ def has_module_for(eid, module):
         return has_module(module)
     try:
         r = subprocess.run([exe, "-c", "import importlib.util,sys;sys.exit(0 if importlib.util.find_spec(%r) else 1)" % module],
-                           capture_output=True, timeout=60, creationflags=0x08000000)
+                           capture_output=True, timeout=60, creationflags=plat.NO_WINDOW)
         return r.returncode == 0
     except Exception:
         return False
@@ -61,7 +62,7 @@ def best_gpu():
     """Index of the NVIDIA card with the most free memory (same order as nvidia-smi), or None."""
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=index,memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True,
-                           timeout=20, creationflags=0x08000000)
+                           timeout=20, creationflags=plat.NO_WINDOW)
         rows = [l.split(",") for l in r.stdout.strip().splitlines() if "," in l]
         return int(max(rows, key=lambda x: int(x[1]))[0]) if rows else None
     except Exception:
@@ -103,6 +104,7 @@ def _find(eid, names):
         return None
     for root, _dirs, files in os.walk(base):
         for n in names:
+            n = plat.exe(n)
             if n in files:
                 return os.path.join(root, n)
     return None
@@ -237,9 +239,9 @@ def _llama2c(cfg, hw, port):
 
 def _candle(cfg, hw, port):
     import subprocess
-    r = subprocess.run(["wsl.exe", "-d", WSL_DISTRO, "-u", "soroosh82", "--exec", "/bin/bash", "-c",
+    r = subprocess.run([*plat.wsl_prefix(WSL_DISTRO, "soroosh82", "--exec"), "/bin/bash", "-c",
                         "test -x ~/hub_engines/candle/target/release/examples/quantized-qwen2-instruct && echo ok"],
-                       capture_output=True, text=True, timeout=60, creationflags=0x08000000)
+                       capture_output=True, text=True, timeout=60, creationflags=plat.NO_WINDOW)
     if "ok" not in r.stdout:
         raise RuntimeError("Candle is not built in WSL yet. Press Install for it in the Hub first.")
     if not has_module_for("candle", "fastapi"):
@@ -302,7 +304,7 @@ def _litgpt(cfg, hw, port):
     extra = []
     try:   # the LitGPT folder may hold a processor-only torch; then it must be told to use the CPU
         r = subprocess.run([py_for("litgpt"), "-c", "import torch,sys;sys.exit(0 if torch.cuda.is_available() else 3)"],
-                           capture_output=True, timeout=90, creationflags=0x08000000)
+                           capture_output=True, timeout=90, creationflags=plat.NO_WINDOW)
         if r.returncode == 3:
             extra = ["--accelerator", "cpu"]
     except Exception:
@@ -460,14 +462,14 @@ def _docker_tgi(cfg, hw, port):
     script = ("docker rm -f %s >/dev/null 2>&1; exec docker run --rm --name %s -p 127.0.0.1:%d:80 -v %s:/model:ro --shm-size 2g %s "
               "--model-id /model --dtype bfloat16 --max-input-tokens %d --max-total-tokens %d"
               % (name, name, port, shlex.quote(wsl_path(model)), TGI_IMAGE, max(256, ctx - 512), ctx))
-    stop = ["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", "docker rm -f %s >/dev/null 2>&1; true" % name]
-    return {"args": ["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", script], "cwd": None, "ready": ["/health", "/v1/models"],
+    stop = [*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", "docker rm -f %s >/dev/null 2>&1; true" % name]
+    return {"args": [*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", script], "cwd": None, "ready": ["/health", "/v1/models"],
             "alias": alias, "stop_cmd": stop}
 
 
 def wsl_run(script, timeout=60):
-    return subprocess.run(["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", script], capture_output=True, text=True,
-                          timeout=timeout, creationflags=0x08000000)
+    return subprocess.run([*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", script], capture_output=True, text=True,
+                          timeout=timeout, creationflags=plat.NO_WINDOW)
 
 
 def _wsl_spec(eid):
@@ -486,8 +488,8 @@ def _wsl_spec(eid):
         pre += t.get("pre", "")
         cmd = t["cmd"].format(model=shlex.quote(wsl_path(model)), port=port, ctx=ctx_tokens(cfg), alias=shlex.quote(alias))
         script = pre + "source %s/bin/activate; cd ~; exec %s" % (t["venv"], cmd)
-        stop = ["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", "pkill -f -- '--port %d( |$)'; true" % port]
-        return {"args": ["wsl.exe", "-d", WSL_DISTRO, "--exec", "/bin/bash", "-lc", script], "cwd": None, "ready": t["ready"],
+        stop = [*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", "pkill -f -- '--port %d( |$)'; true" % port]
+        return {"args": [*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", script], "cwd": None, "ready": t["ready"],
                 "alias": alias, "stop_cmd": stop}
     return f
 

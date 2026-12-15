@@ -5,8 +5,9 @@ Engines with nothing to start get a plain reason from serve_specs.why_not(). The
 running.json); it never touches Strata or any other engine that was already running."""
 import os, json, time, shutil, subprocess, urllib.request, urllib.error
 
-NO_WINDOW = 0x08000000
-DATA = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "EngineHub")
+from plat import NO_WINDOW
+import plat
+DATA = plat.data_dir()
 import serve_specs
 LAUNCHABLE = {"llama_cpp", "basalt", "ollama"} | set(serve_specs.SPECS)
 OLLAMA_PORT = 11434
@@ -34,14 +35,14 @@ def _basalt_dir():
         import core
         root = core.ENGINE_ROOT
     except Exception:
-        root = os.environ.get("ENGINE_HUB_ROOT") or r"B:\B Drive\AI_Engines"
+        root = plat.default_engine_root()
     base = os.path.join(root, "basalt")
     if not os.path.isdir(base):
         return None
     best = None
     for d in sorted(os.listdir(base)):
         p = os.path.join(base, d)
-        if os.path.isfile(os.path.join(p, "bin", "basalt.exe")):
+        if os.path.isfile(os.path.join(p, "bin", plat.exe("basalt"))):
             best = p
     return best
 
@@ -55,17 +56,17 @@ def find_exe(eid):
         p = shutil.which("ollama")
         if p:
             return p
-        cand = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
+        cand = os.path.join(plat.local_programs_dir(), "Ollama", "ollama.exe") if plat.IS_WIN else "/usr/local/bin/ollama"
         return cand if os.path.isfile(cand) else None
     if eid == "basalt":
         d = _basalt_dir()
-        return os.path.join(d, "bin", "basalt.exe") if d else None
+        return os.path.join(d, "bin", plat.exe("basalt")) if d else None
     if eid == "llama_cpp":
         p = shutil.which("llama-server")
         if p:
             return p
-        base = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages")
-        if os.path.isdir(base):
+        base = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages") if plat.IS_WIN else ""
+        if base and os.path.isdir(base):
             for d in os.listdir(base):
                 if d.lower().startswith("ggml.llamacpp"):
                     cand = os.path.join(base, d, "llama-server.exe")
@@ -88,7 +89,7 @@ def _basalt_command(cfg, hw, port):
     # the Blackwell card with the most free memory
     idx = max(bw, key=lambda t: t[1].get("free_gb") or 0)[0]
     root = os.path.dirname(os.path.dirname(exe))
-    py = os.path.join(root, ".venv", "Scripts", "python.exe")
+    py = plat.venv_python(root)
     if not os.path.isfile(py):
         raise RuntimeError("Basalt's Python environment is missing (folder .venv). Run: uv venv, then uv pip install -r requirements.txt")
     alias = os.path.splitext(os.path.basename(model))[0]
@@ -203,7 +204,7 @@ def start(eid, cfg, hw, port=8080):
     if spec:
         cwd = spec.get("cwd") or cwd
         env = dict(os.environ, **(spec.get("env") or {}))
-    p = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, cwd=cwd, env=env)
+    p = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=cwd, env=env, **plat.popen_new_group_kwargs())
     st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time(),
           "alias": _LAST_ALIAS["v"] if (eid == "basalt" or spec) else ""}
     if spec:
@@ -231,7 +232,7 @@ def stop():
                 subprocess.run(st["stop_cmd"], capture_output=True, timeout=30, creationflags=NO_WINDOW)
             except Exception:
                 pass
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=20, creationflags=NO_WINDOW)
+        plat.kill_tree(pid)
         with open(_state_file(), "w", encoding="utf-8") as f:
             json.dump({}, f)
         try:

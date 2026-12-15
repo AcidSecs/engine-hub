@@ -1,5 +1,6 @@
 """The Engine Hub window, menu bar and tray. Colours always come from core (C.*) so skins can change them."""
 import os, sys, re, json, time, socket, datetime
+import plat
 from PySide6.QtCore import Qt, QSize, QTimer, QThread, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QApplication, QSystemTrayIcon, QMenu, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -208,8 +209,8 @@ class Hub(QMainWindow):
         self.m_guard = self.act(t, "Keep engines from starting with Windows (they start only here)", self.guard_toggled, checkable=True,
                                 checked=S.get("keep_engines_off_startup", True))
         t.addSeparator()
-        self.act(t, "Open the engine folder", lambda: os.startfile(C.ENGINE_ROOT) if os.path.isdir(C.ENGINE_ROOT) else None)
-        self.act(t, "Open the log folder", lambda: os.startfile(C.LOGS))
+        self.act(t, "Open the engine folder", lambda: plat.open_path(C.ENGINE_ROOT) if os.path.isdir(C.ENGINE_ROOT) else None)
+        self.act(t, "Open the log folder", lambda: plat.open_path(C.LOGS))
         h = mb.addMenu("&Help")
         self.act(h, "Welcome steps", self.welcome)
         self.act(h, "About the selected engine", lambda: self.tabs.setCurrentIndex(TAB_ABOUT))
@@ -217,7 +218,7 @@ class Hub(QMainWindow):
         self.act(h, "Send feedback...", lambda: dialogs.open_mail("Engine Hub feedback", "", C.FEEDBACK_EMAIL))
         self.act(h, "Get support...", lambda: dialogs.open_mail("Engine Hub support"))
         self.act(h, "Report a problem...", lambda: dialogs.open_mail("Engine Hub problem report", "What went wrong:\n\n" + dialogs.system_text(self.hw)))
-        self.act(h, "Project page on GitHub", lambda: os.startfile(C.REPO_URL))
+        self.act(h, "Project page on GitHub", lambda: plat.open_path(C.REPO_URL))
         h.addSeparator()
         self.act(h, "About Engine Hub", self.about)
 
@@ -1532,7 +1533,7 @@ class Hub(QMainWindow):
     def open_link(self):
         e = self.current()
         if e and e.get("link"):
-            os.startfile(e["link"])
+            plat.open_path(e["link"])
 
     # ------------------------------------------------------------------ auto mode
     def set_auto_label(self):
@@ -1699,7 +1700,7 @@ def main():
         a.triggered.connect(lambda _=False, i=e["id"]: win.use_selected(i)); sub.addAction(a)
     menu.addSeparator()
     ab = QAction("About Engine Hub", menu); ab.triggered.connect(lambda: (win.show(), win.about())); menu.addAction(ab)
-    logs = QAction("Open log folder", menu); logs.triggered.connect(lambda: os.startfile(C.LOGS)); menu.addAction(logs)
+    logs = QAction("Open log folder", menu); logs.triggered.connect(lambda: plat.open_path(C.LOGS)); menu.addAction(logs)
     q = QAction("Quit Engine Hub", menu); q.triggered.connect(lambda: (log.info("exit"), app.quit())); menu.addAction(q)
     tray.setContextMenu(menu)
     tray.activated.connect(lambda r: (win.show(), win.raise_()) if r == QSystemTrayIcon.Trigger else None)

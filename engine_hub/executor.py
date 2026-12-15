@@ -5,7 +5,8 @@ Reusable: call apply(), record_measurement(), last_measured(), accuracy().
 Command line:  python executor.py record <engine id> <tokens per second>"""
 import os, sys, json, datetime
 
-DATA = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "EngineHub")
+import plat
+DATA = plat.data_dir()
 ACTIVE_FILE = os.path.join(DATA, "active_engine.json")
 HISTORY = os.path.join(DATA, "history.jsonl")
 MEASURED = os.path.join(DATA, "measurements.jsonl")

@@ -12,7 +12,10 @@ from PySide6.QtWidgets import (QApplication, QSystemTrayIcon, QMenu, QMainWindow
                                QHBoxLayout, QListWidget, QListWidgetItem, QLabel, QPushButton, QTextBrowser,
                                QCheckBox, QComboBox, QMessageBox, QDialog, QFrame, QGridLayout, QLineEdit, QFileDialog,
                                QTabWidget, QProgressBar, QAbstractButton)
-from PySide6.QtTextToSpeech import QTextToSpeech
+try:
+    from PySide6.QtTextToSpeech import QTextToSpeech
+except ImportError:          # Linux without the sound libraries (a server, for example): read-aloud is simply switched off
+    QTextToSpeech = None
 
 from catalog_a import ENGINES_A
 from catalog_b import ENGINES_B
@@ -28,7 +31,8 @@ optimizer.init(ENGINES)
 ENGINE_ROOT = os.environ.get("ENGINE_HUB_ROOT") or (
     r"B:\B Drive\AI_Engines" if os.path.isdir(r"B:\B Drive")
     else os.path.join(os.path.expanduser("~"), "AI_Engines"))
-DATA = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), APP)
+import plat
+DATA = plat.data_dir()
 LOGS = os.path.join(DATA, "logs")
 SETTINGS = os.path.join(DATA, "settings.json")
 ACTIVE_FILE = os.path.join(DATA, "active_engine.json")
@@ -145,6 +149,8 @@ APP_ID = "VectorNine.EngineHub.1"
 
 
 def set_taskbar_identity(hwnd):
+    if not plat.IS_WIN:
+        return
     """Tell Windows how to relaunch Engine Hub and which icon to show, so a pinned taskbar
     button keeps the Engine Hub icon instead of falling back to the Python icon.
     Needs the optional pywin32 package; silently does nothing without it."""
@@ -210,10 +216,27 @@ def split_sentences(text):
     return [x for x in re.split(r"(?<=[.!?])\s+", t) if x]
 
 
+class _NoVoice:
+    """Stand-in when this computer has no text-to-speech: every call does nothing."""
+    class _Sig:
+        def connect(self, *_a):
+            pass
+    stateChanged = _Sig()
+
+    def setVolume(self, *_a):
+        pass
+
+    def say(self, *_a):
+        pass
+
+    def stop(self):
+        pass
+
+
 class ReadAloud:
     """States: idle, reading, paused, stopped. Pause remembers the sentence and restarts it."""
     def __init__(self):
-        self.tts = QTextToSpeech()
+        self.tts = QTextToSpeech() if QTextToSpeech else _NoVoice()
         if os.environ.get("ENGINE_HUB_SILENT") == "1":
             self.tts.setVolume(0.0)
         self.sentences = []; self.i = 0; self.state = "idle"; self.on_change = None
@@ -229,11 +252,13 @@ class ReadAloud:
     def _speak(self):
         if self.i >= len(self.sentences):
             self.state = "idle"; self.i = 0; self._emit(); return
+        if not QTextToSpeech:
+            self.state = "idle"; self.i = 0; self._emit(); return
         self.state = "reading"; self._emit()
         self.tts.say(self.sentences[self.i])
 
     def _ts(self, st):
-        if st == QTextToSpeech.State.Ready and self.state == "reading":
+        if QTextToSpeech and st == QTextToSpeech.State.Ready and self.state == "reading":
             self.i += 1; self._speak()
 
     def play(self):
@@ -331,19 +356,7 @@ def _found_elsewhere(e):
 
 
 def set_startup(on):
-    import winreg
-    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE)
-    if on:
-        pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-        if not os.path.exists(pyw):
-            pyw = sys.executable
-        winreg.SetValueEx(key, APP, 0, winreg.REG_SZ, f'"{pyw}" "{os.path.abspath(__file__)}"')
-    else:
-        try:
-            winreg.DeleteValue(key, APP)
-        except FileNotFoundError:
-            pass
-    winreg.CloseKey(key)
+    plat.set_autostart(on, os.path.abspath(__file__))
 
 
 # ------------------------------------------------------------------ window

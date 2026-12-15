@@ -4,7 +4,8 @@ on other systems it returns an empty, safe answer. nvidia-smi is used for the gr
 """
 import os, re, json, shutil, platform, subprocess
 
-NO_WINDOW = 0x08000000  # keeps command windows from flashing on screen
+import plat
+from plat import NO_WINDOW
 
 
 def _run(args, timeout=20):
@@ -54,12 +55,55 @@ def blackwell_cards(hw):
 
 def detect_other_gpus():
     """Names only for non-NVIDIA cards (AMD, Intel); Windows cannot report their video memory reliably here."""
-    out = _powershell("Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }")
+    if plat.IS_LINUX:
+        out = "\n".join(re.sub(r"^.*?(VGA compatible controller|3D controller|Display controller):\s*", "", l)
+                        for l in _run(["lspci"]).splitlines() if re.search(r"VGA|3D controller|Display controller", l))
+    elif plat.IS_MAC:
+        out = "\n".join(l.split(":", 1)[1].strip() for l in _run(["system_profiler", "SPDisplaysDataType"]).splitlines() if l.strip().startswith("Chipset Model:"))
+    else:
+        out = _powershell("Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }")
     names = [n.strip() for n in out.splitlines() if n.strip()]
     return [n for n in names if not re.search(r"nvidia|microsoft basic|remote", n, re.I)]
 
 
+def _cpu_ram_posix():
+    """Linux (/proc, /etc/os-release) and macOS (sysctl) version of detect_cpu_ram."""
+    name, cores, threads, ram, os_name = "", 0, os.cpu_count() or 4, 0.0, platform.system()
+    if plat.IS_LINUX:
+        try:
+            txt = open("/proc/cpuinfo", encoding="utf-8", errors="ignore").read()
+            m = re.search(r"model name\s*:\s*(.+)", txt)
+            name = m.group(1).strip() if m else ""
+            ids = set(re.findall(r"core id\s*:\s*(\d+)", txt)); pk = set(re.findall(r"physical id\s*:\s*(\d+)", txt))
+            cores = len(ids) * max(len(pk), 1) if ids else 0
+        except OSError:
+            pass
+        try:
+            m = re.search(r"MemTotal:\s+(\d+) kB", open("/proc/meminfo").read())
+            ram = int(m.group(1)) / (1024 ** 2) if m else 0.0
+        except OSError:
+            pass
+        try:
+            m = re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release").read(), re.M)
+            os_name = m.group(1) if m else os_name
+        except OSError:
+            pass
+    else:
+        name = _run(["sysctl", "-n", "machdep.cpu.brand_string"]).strip()
+        try:
+            cores = int(_run(["sysctl", "-n", "hw.physicalcpu"]).strip() or 0)
+            ram = int(_run(["sysctl", "-n", "hw.memsize"]).strip() or 0) / (1024 ** 3)
+        except ValueError:
+            pass
+        os_name = "macOS " + platform.mac_ver()[0]
+    name = re.sub(r"\s+", " ", re.sub(r"\(R\)|\(TM\)|CPU|Processor", "", name)).strip()
+    return {"cpu": name or platform.processor() or platform.machine(), "cores": cores or max(threads // 2, 1), "threads": threads,
+            "ram_gb": round(ram, 0), "ram_speed": 0, "ram_sticks": 0, "os": os_name}
+
+
 def detect_cpu_ram():
+    if not plat.IS_WIN:
+        return _cpu_ram_posix()
     script = (
         "$c=Get-CimInstance Win32_Processor|Select-Object -First 1 Name,NumberOfCores,NumberOfLogicalProcessors;"
         "$m=Get-CimInstance Win32_PhysicalMemory|Select-Object Capacity,Speed,ConfiguredClockSpeed;"
@@ -86,7 +130,10 @@ def detect_cpu_ram():
 
 
 def detect_wsl():
-    """True when WSL has at least one distribution (wsl -l -q prints UTF-16)."""
+    """True when WSL has at least one distribution (wsl -l -q prints UTF-16). On Linux the engines that need a
+    Linux shell run natively, so Linux counts as ready; macOS does not."""
+    if not plat.IS_WIN:
+        return plat.IS_LINUX
     try:
         r = subprocess.run(["wsl.exe", "-l", "-q"], capture_output=True, timeout=15,
                            creationflags=NO_WINDOW if os.name == "nt" else 0)

@@ -3,6 +3,7 @@
 Pictures live in assets/icons, assets/tiles and assets/fonts."""
 import os
 import sys
+import plat
 
 from PySide6.QtCore import Qt, QRectF, QPointF
 from PySide6.QtGui import (QColor, QPainter, QPainterPath, QPixmap, QBrush, QRadialGradient, QLinearGradient,
@@ -61,6 +62,28 @@ def gpu_picture(size, tp, pp, enabled=True):
         p = QPainter(out); p.setOpacity(0.35); p.drawPixmap(0, 0, pm); p.end()
         return out
     return pm
+
+
+_ui = {"done": False}
+
+
+def use_same_font_everywhere():
+    """Linux and macOS: use the bundled Fira Sans as the program font so the window looks like the Windows one.
+    Windows keeps its own system font, so nothing changes there. Safe to call more than once."""
+    if plat.IS_WIN or _ui["done"]:
+        return
+    _ui["done"] = True
+    from PySide6.QtGui import QFont, QFontDatabase
+    from PySide6.QtWidgets import QApplication
+    fam = None
+    for w in ("Regular", "Medium", "SemiBold", "Bold"):
+        fid = QFontDatabase.addApplicationFont(os.path.join(ASSETS, "fonts", "FiraSans-%s.ttf" % w))
+        if fid >= 0 and not fam:
+            fam = (QFontDatabase.applicationFontFamilies(fid) or [None])[0]
+    app = QApplication.instance()
+    if app and fam:
+        f = QFont(fam); f.setPointSizeF(9.5)
+        app.setFont(f)
 
 
 def title_family():

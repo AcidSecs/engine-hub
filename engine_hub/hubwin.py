@@ -134,6 +134,7 @@ class UpdWorker(QThread):
 class Hub(QMainWindow):
     def __init__(self):
         super().__init__()
+        look.use_same_font_everywhere()
         self.setWindowTitle("Engine Hub"); self.setWindowIcon(app_icon()); self.setMinimumSize(820, 560); self.fit_to_screen()
         self.ra = ReadAloud(); self.tray_cb = None; self.hw = {}; self._loading = False
         self.worker = None; self.live = None; self.runner = None; self.cur_id = None; self._pick_after_hw = False

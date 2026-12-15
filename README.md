@@ -21,7 +21,11 @@ and lets you pick the active engine with a simple radio-style list.
 
 ## Install
 
-Needs Windows 11 and Python 3.12.
+Needs Python 3.12 on Windows 11, Linux or macOS. The window looks the same on all three (Linux and macOS use the bundled Fira Sans font).
+
+**Linux and macOS:** run `./run_linux_mac.sh`. The first run makes a private Python folder and installs PySide6. On Linux, engines that were "WSL" engines on Windows run directly in your own shell. Windows-only install methods (Visual Studio builds, winget) are not offered yet on Linux and macOS.
+
+**Windows:**
 
 ```
 pip install -r engine_hub\requirements.txt

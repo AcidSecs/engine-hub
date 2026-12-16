@@ -1,9 +1,23 @@
 # Engine Hub
 
-A Windows tray program for people who run AI models on their own computer.
+A tray program for Windows, Linux and macOS, for people who run AI models on their own computer.
 It lists more than 50 local inference engines (llama.cpp, vLLM, Ollama, Strata, KoboldCpp and many more),
 explains each one in plain words (how it works, why it exists, what it is best for, when to use it),
 and lets you pick the active engine with a simple radio-style list.
+
+## Download
+
+Get the file for your computer from the [latest release](https://github.com/AcidSecs/engine-hub/releases/latest). Nothing else needs to be installed first, Python is included.
+
+| System | File | How to start it |
+|---|---|---|
+| Windows 11 (64-bit) | [EngineHub-Windows-x64.zip](https://github.com/AcidSecs/engine-hub/releases/latest/download/EngineHub-Windows-x64.zip) | Unzip, open the folder, double-click `EngineHub.exe`. If Windows says "Windows protected your PC", click More info, then Run anyway (not code-signed yet). |
+| Linux (64-bit) | [EngineHub-Linux-x64.tar.gz](https://github.com/AcidSecs/engine-hub/releases/latest/download/EngineHub-Linux-x64.tar.gz) | `tar -xzf EngineHub-Linux-x64.tar.gz` then `./EngineHub/EngineHub`. On Ubuntu or Debian first: `sudo apt install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0` |
+| macOS (Apple Silicon) | [EngineHub-macOS-AppleSilicon.zip](https://github.com/AcidSecs/engine-hub/releases/latest/download/EngineHub-macOS-AppleSilicon.zip) | Unzip, right-click `EngineHub.app`, choose Open, then Open again (not code-signed yet). If macOS still refuses: `xattr -dr com.apple.quarantine EngineHub.app` |
+
+Intel Macs and older Linux systems: run it from source, see Install below. The release page also has `SHA256SUMS.txt` with a checksum for each file.
+
+How well each system is tested: Windows is tested live with real models. Linux was tested in Ubuntu on Windows (WSL). On macOS only the automatic build test has run so far (the window builds and every engine can be selected), so please report anything odd as an issue.
 
 ## What it does
 
@@ -19,9 +33,9 @@ and lets you pick the active engine with a simple radio-style list.
 - Tooltips can be turned off in Settings. Logs have an off switch.
 - It never stops another engine. Switching only records your choice.
 
-## Install
+## Install from source
 
-Needs Python 3.12 on Windows 11, Linux or macOS. The window looks the same on all three (Linux and macOS use the bundled Fira Sans font).
+Only needed if you do not use the download above. Needs Python 3.12 on Windows 11, Linux or macOS. The window looks the same on all three (Linux and macOS use the bundled Fira Sans font).
 
 **Linux and macOS:** run `./run_linux_mac.sh`. The first run makes a private Python folder and installs PySide6. On Linux, engines that were "WSL" engines on Windows run directly in your own shell. Windows-only install methods (Visual Studio builds, winget) are not offered yet on Linux and macOS.
 
@@ -89,7 +103,7 @@ Two switches sit under the buttons in the main window:
 
 ## Status
 
-Early version. Apple-only engines are not listed yet.
+Early version (1.0). Apple-only engines are not listed yet. Found a problem or want an engine added? Open an issue on this page.
 
 ## What is in the window
 

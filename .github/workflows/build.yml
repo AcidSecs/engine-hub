@@ -1,11 +1,16 @@
 name: Build Engine Hub
 # Every push builds Engine Hub for Windows, Linux and macOS and keeps the three download files for a few days.
-# Pushing a version tag (for example v1.0.0) also publishes them on the Releases page.
+# Pushing a version tag (for example v1.0.0), or starting this build by hand with a version typed in, also publishes them on the Releases page.
 on:
   push:
     branches: [main, port-linux-mac]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Publish a release with this version, for example v1.0.0. Leave empty to only build."
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -68,7 +73,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.version != '')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -82,12 +87,14 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
         run: |
+          case "$VERSION" in v[0-9]*) ;; *) echo "Version must look like v1.0.0"; exit 1;; esac
           cd release
           sha256sum * > SHA256SUMS.txt
           ls -l
           cd ..
-          gh release create "${{ github.ref_name }}" release/* \
-            --repo "${{ github.repository }}" --verify-tag \
-            --title "Engine Hub ${{ github.ref_name }}" \
+          gh release create "$VERSION" release/* \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Engine Hub $VERSION" \
             --notes-file .github/release-notes.md

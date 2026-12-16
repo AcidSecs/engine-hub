@@ -2,7 +2,7 @@ Engine Hub picks and switches between local AI engines (llama.cpp, vLLM, Ollama,
 
 **Windows 11 (64-bit):** download `EngineHub-Windows-x64.zip`, unzip it, open the folder and double-click `EngineHub.exe`. If Windows says "Windows protected your PC", click More info, then Run anyway. The program is not code-signed yet.
 
-**Linux (64-bit):** download `EngineHub-Linux-x64.tar.gz`, then in a terminal:
+**Linux (64-bit, Ubuntu 22.04 or newer, or any Linux with glibc 2.35 or newer):** download `EngineHub-Linux-x64.tar.gz`, then in a terminal:
 `tar -xzf EngineHub-Linux-x64.tar.gz` and `./EngineHub/EngineHub`
 On Ubuntu or Debian it needs these system libraries: `sudo apt install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0`
 

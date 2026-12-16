@@ -12,7 +12,7 @@ Get the file for your computer from the [latest release](https://github.com/Acid
 | System | File | How to start it |
 |---|---|---|
 | Windows 11 (64-bit) | [EngineHub-Windows-x64.zip](https://github.com/AcidSecs/engine-hub/releases/latest/download/EngineHub-Windows-x64.zip) | Unzip, open the folder, double-click `EngineHub.exe`. If Windows says "Windows protected your PC", click More info, then Run anyway (not code-signed yet). |
-| Linux (64-bit) | [EngineHub-Linux-x64.tar.gz](https://github.com/AcidSecs/engine-hub/releases/latest/download/EngineHub-Linux-x64.tar.gz) | `tar -xzf EngineHub-Linux-x64.tar.gz` then `./EngineHub/EngineHub`. On Ubuntu or Debian first: `sudo apt install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0` |
+| Linux (64-bit, Ubuntu 22.04 or newer, or any Linux with glibc 2.35 or newer) | [EngineHub-Linux-x64.tar.gz](https://github.com/AcidSecs/engine-hub/releases/latest/download/EngineHub-Linux-x64.tar.gz) | `tar -xzf EngineHub-Linux-x64.tar.gz` then `./EngineHub/EngineHub`. On Ubuntu or Debian first: `sudo apt install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0` |
 | macOS (Apple Silicon) | [EngineHub-macOS-AppleSilicon.zip](https://github.com/AcidSecs/engine-hub/releases/latest/download/EngineHub-macOS-AppleSilicon.zip) | Unzip, right-click `EngineHub.app`, choose Open, then Open again (not code-signed yet). If macOS still refuses: `xattr -dr com.apple.quarantine EngineHub.app` |
 
 Intel Macs and older Linux systems: run it from source, see Install below. The release page also has `SHA256SUMS.txt` with a checksum for each file.

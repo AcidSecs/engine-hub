@@ -19,7 +19,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Built on an older Ubuntu on purpose: a Linux program built on the newest Ubuntu will not start on older systems.
+          - os: ubuntu-22.04
             label: Linux-x64
           - os: macos-latest
             label: macOS-AppleSilicon
@@ -94,6 +95,10 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           ls -l
           cd ..
+          # Publishing a version again replaces the old release (and moves its tag to this build).
+          if gh release view "$VERSION" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release delete "$VERSION" --repo "${{ github.repository }}" --cleanup-tag --yes
+          fi
           gh release create "$VERSION" release/* \
             --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "Engine Hub $VERSION" \

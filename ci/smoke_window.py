@@ -14,3 +14,8 @@ assert len(h.vis) > 40, "engine list is too short"
 for i, e in enumerate(h.vis):
     h.listw.setCurrentRow(i); h.show_entry(); h.sync_run_button()
 print("window built and walked %d engines" % len(h.vis))
+
+import harnesswin
+d = harnesswin.AgentToolsDialog(); d.listw.setCurrentRow(3); d.table.rowCount()
+assert d.listw.count() > 20 and d.table.rowCount() > 20
+print("agent tools window built with %d tools" % d.listw.count())

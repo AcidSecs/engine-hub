@@ -1,0 +1,40 @@
+
+
+## Agent tools (new in 1.2)
+
+Tools > Agent tools connects coding agents to whatever engine and model is running. It starts a local gateway that speaks both the OpenAI and the Anthropic style, swaps in the loaded model name, repairs tool calls that small models write as plain text, and streams them back properly.
+
+- 33 items: 18 coding agents (Claude Code, OpenCode, Codex CLI, Aider, Goose, Qwen Code, Crush, Hermes Agent, Pi, OpenClaw, Linger, Open Interpreter, OpenHands, Cline, Roo Code, Kilo Code, Continue, Zed), plus skills, hooks, connectors (MCP) and plugins.
+- One click writes the settings and a start file into Engine Hub's own data folder. Your own tool settings are never touched.
+- One test (about nine checks) runs against the running engine and model, then every tool gets a plain verdict: works, works with the Hub's help, does not work yet, or not tested yet.
+- Tooltips (can be turned off) and a Read aloud bar on every screen. Linux, macOS and Windows.
+
+Honest status: the gateway, the checks and the catalog are tested on all three systems against a fake engine in CI. Each tool stays marked 'not tested yet' until you run the test with a real engine and model.
+
+## Roadmap (25 ideas)
+
+1. Model benchmark on your own hardware, saved per model
+2. One-click best settings per model and GPU
+3. Side-by-side engine speed race
+4. Auto-pick the fastest engine for a model
+5. Disk space planner for model downloads
+6. Model downloader with resume and checksum
+7. Multi-GPU split advisor
+8. Context length vs memory calculator
+9. Quantization advisor (BF16, Q8, Q6, Q5, Q4)
+10. Crash log reader that explains failures in plain words
+11. Health dashboard (temps, VRAM, power)
+12. Scheduled engine start and stop
+13. Remote control from phone over your own network
+14. Shared model library across engines (no duplicate copies)
+15. Prompt and chat history search
+16. Compare two models on the same prompts
+17. Tool-call success score per model
+18. Export a ready-made config for every agent tool
+19. LoRA and adapter manager
+20. Speculative decoding helper
+21. Offline mode check (proves nothing leaves the machine)
+22. Profiles (work, game, night quiet)
+23. Plugin system for community engines
+24. Auto-update of engines with rollback
+25. Voice control and spoken status

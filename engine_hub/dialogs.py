@@ -46,6 +46,7 @@ class AboutDialog(QDialog):
                    f"<span style='color:{C.DIM}'>Version {C.VERSION} · {engine_count} engines</span><br><br>"
                    f"The right engine. The best configuration. Automatically.<br><br>"
                    f"<b>Created by {C.DEVELOPER}</b><br>Developer<br><br>"
+                   f"<b>Agent tools:</b> Tools > Agent tools connects coding agents, skills, hooks, connectors and plugins to the running engine through a local gateway, and tests whether each one works.<br><br>"
                    f"{C.COMPANIES}<br>© 2026. Released under the MIT licence.</div>")
         t.setTextFormat(Qt.RichText); t.setAlignment(Qt.AlignCenter); t.setWordWrap(True); v.addWidget(t)
         row = QHBoxLayout(); v.addLayout(row)

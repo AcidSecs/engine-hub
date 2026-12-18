@@ -41,6 +41,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0
       - name: Smoke test (window builds, every engine selectable)
         run: python ci/smoke_window.py
+      - name: Test the agent-tool gateway, compatibility test and catalog
+        run: python ci/test_agent_tools.py
       - name: Package
         shell: bash
         run: |

@@ -197,6 +197,7 @@ class Hub(QMainWindow):
         self.m_auto = self.act(t, "Auto Mode (pick the best engine)", lambda on: self.auto_btn.setChecked(on), "Ctrl+A", checkable=True, checked=S.get("auto_mode", False))
         self.act(t, "Ask me the questions...", self.run_auto)
         self.act(t, "Open Studio (chat, code, 3D)", self.open_studio, "Ctrl+Shift+S")
+        self.act(t, "Agent tools: harnesses, skills, hooks, connectors, plugins...", self.open_agent_tools, "Ctrl+G")
         self.act(t, "Optimize for my system", self.optimize)
         self.act(t, "Read my hardware again", self.detect_hardware, "F5")
         t.addSeparator()
@@ -409,6 +410,10 @@ class Hub(QMainWindow):
 
     def on_cf_seg(self, mode):
         self.run_conn(connections.set_comfy_mode, mode)
+
+    def open_agent_tools(self):
+        import harnesswin
+        dlg = harnesswin.AgentToolsDialog(self); dlg.exec()
 
     def open_studio(self):
         import studiowin

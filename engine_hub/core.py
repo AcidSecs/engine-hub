@@ -1,4 +1,4 @@
-﻿"""Engine Hub: tray program to pick and switch local LLM engines.
+"""Engine Hub: tray program to pick and switch local LLM engines.
 Run: pythonw app.py   (needs PySide6, see requirements.txt)
 Never stops or touches other engines that are already running (for example Strata).
 """
@@ -41,7 +41,7 @@ os.makedirs(LOGS, exist_ok=True)
 executor.init(DATA)
 
 import skins
-VERSION = "1.0"
+VERSION = "1.2"
 REPO_URL = "https://github.com/AcidSecs/engine-hub"
 DEVELOPER = "Soroosh Hedayat"
 COMPANIES = "Acid Secs Productions Inc. & VectorNine Systems Inc."

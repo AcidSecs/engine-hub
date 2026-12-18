@@ -1,7 +1,7 @@
-# Engine Hub
+﻿# Engine Hub
 
 A tray program for Windows, Linux and macOS, for people who run AI models on their own computer.
-It lists more than 50 local inference engines (llama.cpp, vLLM, Ollama, Strata, KoboldCpp and many more),
+It lists more than 80 local inference engines (llama.cpp, vLLM, Ollama, Strata, KoboldCpp and many more),
 explains each one in plain words (how it works, why it exists, what it is best for, when to use it),
 and lets you pick the active engine with a simple radio-style list.
 

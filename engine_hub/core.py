@@ -1,4 +1,4 @@
-"""Engine Hub: tray program to pick and switch local LLM engines.
+﻿"""Engine Hub: tray program to pick and switch local LLM engines.
 Run: pythonw app.py   (needs PySide6, see requirements.txt)
 Never stops or touches other engines that are already running (for example Strata).
 """
@@ -21,11 +21,12 @@ from catalog_a import ENGINES_A
 from catalog_b import ENGINES_B
 from catalog_c import ENGINES_C
 from catalog_d import ENGINES_D
+from catalog_e import ENGINES_E
 import sysinfo, profiler, optimizer, executor
 from optimizer import QUESTIONS, choose_engine
 
 APP = "EngineHub"
-ENGINES = ENGINES_A + ENGINES_B + ENGINES_C + ENGINES_D
+ENGINES = ENGINES_A + ENGINES_B + ENGINES_C + ENGINES_D + ENGINES_E
 BY_ID = {e["id"]: e for e in ENGINES}
 optimizer.init(ENGINES)
 ENGINE_ROOT = os.environ.get("ENGINE_HUB_ROOT") or (

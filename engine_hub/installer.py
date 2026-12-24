@@ -33,6 +33,7 @@ PIP_RECIPES = {
     "airllm": [["airllm"] + FASTAPI, CU130],
     "llama2_c": [FASTAPI],
     "candle": [FASTAPI],
+    "fermion": [["fermion-research"]] + ([CU130] if plat.IS_WIN else []),   # downloaded from the official index, never bundled
 }
 
 MSVC_PIP = {   # packages that must be compiled on this PC
@@ -346,7 +347,7 @@ def can_install(eid):
     if not plat.IS_WIN:
         # Windows-only recipes (Visual Studio builds, Windows release zips, winget) are not offered on Linux and macOS yet.
         # The Linux recipes (WSL_RECIPES) run natively in bash there; plain pip recipes run as they are.
-        return eid in WSL_RECIPES or (eid in PIP_RECIPES and plat.IS_LINUX)
+        return eid in WSL_RECIPES or (eid in PIP_RECIPES and (plat.IS_LINUX or eid == "fermion"))
     return eid in PIP_RECIPES or eid in MSVC_PIP or eid in WSL_RECIPES or eid in EXTRA
 
 

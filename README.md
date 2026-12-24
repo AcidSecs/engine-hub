@@ -1,5 +1,10 @@
 
 
+## New in 1.3
+
+- Fermion (Neutrino-2) can be installed and started from the Hub on Windows, Linux and macOS. Fermion is downloaded from the official Python package index; it is not shipped inside Engine Hub. Powered by Neutrino, Fermion Research. Commercial use by larger organisations needs a Fermion licence.
+- 23 more engines in the list, read from their GitHub pages on 24 December 2026 (not installed or tested yet), 107 in total.
+
 ## Agent tools (new in 1.2)
 
 Tools > Agent tools connects coding agents to whatever engine and model is running. It starts a local gateway that speaks both the OpenAI and the Anthropic style, swaps in the loaded model name, repairs tool calls that small models write as plain text, and streams them back properly.

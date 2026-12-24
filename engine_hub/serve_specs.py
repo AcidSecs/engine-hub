@@ -494,7 +494,21 @@ def _wsl_spec(eid):
     return f
 
 
+def _fermion(cfg, hw, port):
+    _pip_check("fermion", "fermion", "Fermion")
+    env = _gpu_env(cfg)
+    model = cfg.get("model") or ""
+    folder = model if os.path.isdir(model) else os.path.dirname(model)
+    if folder and os.path.isfile(os.path.join(folder, "neutrino-2-server.weights")):
+        env["FERMION_MODEL_DIR"] = folder
+    args = [py_for("fermion"), "-c", "from fermion.cli import main; main()", "serve", "neutrino-2", "--host", "127.0.0.1", "--port", str(port)]
+    if ctx_tokens(cfg) >= 1024:
+        args += ["--ctx", str(ctx_tokens(cfg))]
+    return {"args": args, "cwd": None, "env": env, "ready": ["/health"], "alias": "neutrino-2"}
+
+
 SPECS = {
+    "fermion": _fermion,
     "koboldcpp": _kobold, "llamafile": _llamafile, "llama_swap": _llama_swap, "ik_llama_cpp": _ik,
     "llama_cpp_python": _llama_cpp_python, "litgpt": _litgpt,
     "kinetic": _kinetic, "rai": _rai, "bitnet_cpp": _bitnet, "llama2_c": _llama2c, "candle": _candle,

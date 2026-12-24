@@ -9,6 +9,8 @@
 
 Tools > Agent tools connects coding agents to whatever engine and model is running. It starts a local gateway that speaks both the OpenAI and the Anthropic style, swaps in the loaded model name, repairs tool calls that small models write as plain text, and streams them back properly.
 
+Stranger Shield (on by default, switch in the same window) keeps any model from obeying orders that a stranger hid in a web page, a mail or a tool answer. Hidden orders are taken out before the model reads them. When the model then wants to send, delete, save or run something the person did not ask for, the person gets a question in the chat and can answer yes. It works for every engine that is used through the gateway. It is not 100%, and programs an AI may run still belong in a sandbox.
+
 - 33 items: 18 coding agents (Claude Code, OpenCode, Codex CLI, Aider, Goose, Qwen Code, Crush, Hermes Agent, Pi, OpenClaw, Linger, Open Interpreter, OpenHands, Cline, Roo Code, Kilo Code, Continue, Zed), plus skills, hooks, connectors (MCP) and plugins.
 - One click writes the settings and a start file into Engine Hub's own data folder. Your own tool settings are never touched.
 - One test (about nine checks) runs against the running engine and model, then every tool gets a plain verdict: works, works with the Hub's help, does not work yet, or not tested yet.

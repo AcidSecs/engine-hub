@@ -1,6 +1,6 @@
 Engine Hub picks and switches between local AI engines (llama.cpp, vLLM, Ollama, Strata and 100+ more) and explains each one in plain words. Download the file for your computer below. Nothing needs to be installed first, Python is included.
 
-New in 1.3.1: one engine description reworded. New in 1.3: install and start Fermion (Neutrino-2), downloaded from its official source; it needs an NVIDIA card with 8 GB or more, or an Apple Silicon Mac with macOS 26 or newer. Plus 23 more engines in the list. Fermion has not been started from the Hub with a real model yet.
+New in 1.4.1: Stranger Shield. Any model used through the gateway is kept from obeying orders that a stranger hid in a web page, a mail or a tool answer. Hidden orders are taken out before the model reads them, and an action you did not ask for becomes a question in the chat. It is on by default; the switch is in Tools > Agent tools. It is not 100%, and programs an AI may run still belong in a sandbox. New in 1.3: install and start Fermion (Neutrino-2), downloaded from its official source; it needs an NVIDIA card with 8 GB or more, or an Apple Silicon Mac with macOS 26 or newer. Plus 23 more engines in the list. Fermion has not been started from the Hub with a real model yet.
 
 **Windows 11 (64-bit):** download `EngineHub-Windows-x64.zip`, unzip it, open the folder and double-click `EngineHub.exe`. If Windows says "Windows protected your PC", click More info, then Run anyway. The program is not code-signed yet.
 

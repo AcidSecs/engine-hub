@@ -4,9 +4,9 @@ Reusable: AgentToolsDialog(parent=None). Tooltips follow the Hub setting. Read a
 import os, sys, json, html
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QListWidget, QListWidgetItem, QTextBrowser,
-                               QPlainTextEdit, QTabWidget, QWidget, QTableWidget, QTableWidgetItem, QHeaderView, QApplication, QMessageBox, QSplitter)
+                               QPlainTextEdit, QTabWidget, QWidget, QTableWidget, QTableWidgetItem, QHeaderView, QApplication, QMessageBox, QSplitter, QCheckBox)
 import core as C
-from core import S, ReadAloud, ReadAloudBar
+from core import S, ReadAloud, ReadAloudBar, save_settings
 import plat
 import harness_catalog as HC
 import gateway, compat
@@ -74,7 +74,10 @@ class AgentToolsDialog(QDialog):
         self.test_btn = QPushButton("Test my engine and model"); self.test_btn.clicked.connect(self.run_test)
         _tip(self.gw_btn, "The gateway is one local address that agent tools use. It speaks the OpenAI and Anthropic styles, swaps in the model that is loaded and repairs tool calls.")
         _tip(self.test_btn, "Runs about nine quick checks on the running engine and model: answers, streaming, tool calls, a long prompt and the Anthropic style. One test covers every tool in the list.")
-        row.addWidget(self.gw_btn); row.addWidget(self.test_btn); row.addStretch()
+        self.sh_box = QCheckBox("Stranger Shield"); self.sh_box.setChecked(bool(S.get("stranger_shield", True)))
+        gateway.set_shield(self.sh_box.isChecked()); self.sh_box.toggled.connect(self.set_shield)
+        _tip(self.sh_box, "Keeps any model from obeying orders that a stranger hid in a web page, a mail or a tool answer. When the model wants to send, delete, save or run something you did not ask for, you get a question in the chat. Answer yes to allow exactly that. Works for every engine that is used through the gateway.")
+        row.addWidget(self.gw_btn); row.addWidget(self.test_btn); row.addWidget(self.sh_box); row.addStretch()
         self.prog = QLabel(""); row.addWidget(self.prog)
         self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
         # ---- tab 1: pick a tool
@@ -124,11 +127,14 @@ class AgentToolsDialog(QDialog):
     def refresh_state(self):
         u = self.hub(); self.checks = compat.saved_for(u.get("engine"), u.get("model")) if u.get("base") else {}
         eng = (u.get("engine") or "none").replace("<", "")
-        self.status.setText("<b>Engine:</b> %s &nbsp; <b>Model:</b> %s &nbsp; <b>Gateway:</b> %s" % (
+        self.status.setText("<b>Engine:</b> %s &nbsp; <b>Model:</b> %s &nbsp; <b>Gateway:</b> %s &nbsp; <b>Stranger Shield:</b> %s" % (
             eng if u.get("base") else "none running (start one in Engine Hub first)", html.escape(u.get("model") or "not known"),
-            gateway.root_url() if gateway.running() else "off"))
+            gateway.root_url() if gateway.running() else "off", "on" if gateway.shield_on() else "off"))
         self.gw_btn.setText("Stop the gateway" if gateway.running() else "Start the gateway")
         self.test_btn.setEnabled(bool(u.get("base")))
+
+    def set_shield(self, on):
+        S["stranger_shield"] = bool(on); gateway.set_shield(on); save_settings(S); self.refresh_state()
 
     def toggle_gateway(self):
         gateway.stop() if gateway.running() else gateway.start(); self.refresh_state()

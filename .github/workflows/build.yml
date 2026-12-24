@@ -43,12 +43,15 @@ jobs:
         run: python ci/smoke_window.py
       - name: Test the agent-tool gateway, compatibility test and catalog
         run: python ci/test_agent_tools.py
+      - name: Test Stranger Shield
+        run: python ci/test_shield.py
       - name: Package
         shell: bash
         run: |
           SEP=":"; if [ "$RUNNER_OS" = "Windows" ]; then SEP=";"; fi
           pyinstaller --noconfirm --windowed --name EngineHub --paths engine_hub \
             --add-data "engine_hub/assets${SEP}assets" --add-data "engine_hub/servers${SEP}servers" --add-data "engine_hub/web${SEP}web" \
+            --add-data "engine_hub/injection_rules.json${SEP}." \
             engine_hub/app.py
       - name: Make the download file
         shell: bash

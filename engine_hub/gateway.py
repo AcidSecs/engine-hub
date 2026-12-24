@@ -7,6 +7,8 @@ Extras that make more engines work:
   * tool-call repair: if a model writes its tool call as text (<tool_call>{...}</tool_call>, [TOOL_CALLS], a JSON block)
     the gateway turns it into a real tool call;
   * model name mapping: tools send made-up model names, the gateway swaps in the model that is really loaded;
+  * Stranger Shield (shield_messages.py): orders that a stranger hid in a page, a mail or a tool answer are taken out before the model
+    reads them, and a tool call the person did not ask for becomes a question in the chat. Switch: Agent tools window, or set_shield();
   * streaming for tool calls: the gateway asks the engine for the whole answer, repairs it, then streams it out.
 Where the engine is: read from publish.py (running_engine.json), or given directly (tests, other programs).
 Run by hand:  python gateway.py --port 11500 --upstream http://127.0.0.1:8080/v1 [--model NAME] [--key KEY]"""
@@ -14,7 +16,42 @@ import os, sys, json, time, uuid, re, threading, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DEFAULT_PORT = 11500
-_state = {"server": None, "thread": None, "port": None, "upstream": None}
+_state = {"server": None, "thread": None, "port": None, "upstream": None, "shield": True}
+_shield = {"made": None, "lock": threading.Lock()}
+
+
+# ------------------------------------------------------------------ Stranger Shield
+def set_shield(on):
+    _state["shield"] = bool(on)
+
+
+def shield_on():
+    return bool(_state["shield"])
+
+
+def _guarded(body, up):
+    """Cleans the tool answers in the chat. Returns the guard that checks the model's next step, or None when the shield is off."""
+    if not _state["shield"]:
+        return None
+    with _shield["lock"]:
+        if _shield["made"] is None:
+            import shield_messages
+            _shield["made"] = shield_messages.MessageShield()
+
+    def ask(messages):      # the second opinion: the same model, without tools and without the stranger's text
+        q = {"model": body.get("model"), "messages": messages, "temperature": 0, "max_tokens": 1500, "stream": False}
+        with _open(up["base"], "/chat/completions", q, up["key"], timeout=300) as r:
+            return ((json.loads(r.read().decode()).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    body["messages"], guard = _shield["made"].before(body.get("messages") or [], ask)
+    return guard
+
+
+def _checked(ch, guard):
+    if guard and ch.get("message"):
+        had = bool(ch["message"].get("tool_calls"))
+        ch["message"], held = guard.after(ch["message"])
+        if held and had:
+            ch["finish_reason"] = "stop"
 
 
 # ------------------------------------------------------------------ where the engine is
@@ -377,7 +414,8 @@ class Handler(BaseHTTPRequestHandler):
     def _chat(self, body, up):
         model = pick_model(body.get("model"), up); body["model"] = model
         tools = body.get("tools") or []; want_stream = bool(body.get("stream"))
-        if want_stream and not tools:
+        guard = _guarded(body, up)
+        if want_stream and not tools and not (guard and guard.on):
             with _open(up["base"], "/chat/completions", body, up["key"]) as r:
                 self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
                 while True:
@@ -394,6 +432,7 @@ class Handler(BaseHTTPRequestHandler):
             ch["message"], fixed = repair_message(ch["message"], tools)
             if fixed:
                 ch["finish_reason"] = "tool_calls"
+            _checked(ch, guard)
         if want_stream:
             self._begin_sse()
             for b in openai_stream_chunks(resp, model):
@@ -405,7 +444,8 @@ class Handler(BaseHTTPRequestHandler):
     def _messages(self, body, up):
         asked = body.get("model"); model = pick_model(asked, up)
         o = anth_to_openai(body, model); tools = o.get("tools") or []
-        if body.get("stream") and not tools:
+        guard = _guarded(o, up)
+        if body.get("stream") and not tools and not (guard and guard.on):
             return self._anth_live(o, up, asked or model)
         o["stream"] = False
         with _open(up["base"], "/chat/completions", o, up["key"]) as r:
@@ -415,6 +455,7 @@ class Handler(BaseHTTPRequestHandler):
             ch["message"], fixed = repair_message(ch["message"], tools)
             if fixed:
                 ch["finish_reason"] = "tool_calls"
+            _checked(ch, guard)
         msg = openai_to_anth(resp, asked or model)
         if body.get("stream"):
             self._begin_sse()
@@ -459,6 +500,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # ------------------------------------------------------------------ start and stop
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"      # on Windows it would let two programs share one port, and either could get the request
+
+
 def start(port=None, upstream=None):
     """Start the gateway in a background thread. upstream: dict or function returning {'base','key','model'}; default = the Hub's engine."""
     if _state["server"]:
@@ -467,7 +512,7 @@ def start(port=None, upstream=None):
     last = None
     for p in ([port] if port else range(DEFAULT_PORT, DEFAULT_PORT + 20)):
         try:
-            srv = ThreadingHTTPServer(("127.0.0.1", p), Handler); break
+            srv = Server(("127.0.0.1", p), Handler); break
         except OSError as e:
             last = e; srv = None
     if not srv:
@@ -503,7 +548,9 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--upstream", default="", help="engine address ending in /v1; default = the engine Engine Hub is running")
     ap.add_argument("--model", default=""); ap.add_argument("--key", default="")
+    ap.add_argument("--no-shield", action="store_true", help="switch Stranger Shield off")
     a = ap.parse_args()
+    set_shield(not a.no_shield)
     up = {"base": a.upstream.rstrip("/"), "key": a.key, "model": a.model, "engine": "manual", "state": "running"} if a.upstream else None
     pt = start(a.port, up)
     print("Engine Hub gateway on", root_url(), "-> engine:", (up or upstream_from_hub())["base"] or "(none running yet)")

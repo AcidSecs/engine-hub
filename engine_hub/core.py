@@ -42,7 +42,7 @@ os.makedirs(LOGS, exist_ok=True)
 executor.init(DATA)
 
 import skins
-VERSION = "1.3.1"
+VERSION = "1.4.1"
 REPO_URL = "https://github.com/AcidSecs/engine-hub"
 DEVELOPER = "Soroosh Hedayat"
 COMPANIES = "Acid Secs Productions Inc. & VectorNine Systems Inc."
@@ -56,7 +56,7 @@ DEFAULTS = {"read_aloud_buttons": True, "tooltips": True, "logs": True, "start_a
             "recommended": "strata", "last_optimized": "", "adv_open": False, "active_auto": False,
             "skin": "Deep Current", "zoom": 100, "show_legend": True, "beginner_help": True, "profiles": {},
             "welcomed": False, "support_email": "", "engine_root": "", "plan_without_others": False,
-            "server_port": 8080, "hide_to_tray": True, "show_info_engines": True}
+            "server_port": 8080, "stranger_shield": True, "hide_to_tray": True, "show_info_engines": True}
 
 
 # ------------------------------------------------------------------ settings and logs

@@ -105,6 +105,6 @@ ENGINES_F = [FERMION,
           'https://github.com/gufo-org/gufo'),
     _info('chonk_cpp', 'chonk.cpp', 'CUDA add-ons for llama.cpp that run big mixture of experts models on one card.',
           'Keeps the busy experts in video memory and overlaps transfers with computing.' + " " + _NOTE,
-          'Little known and very relevant for cards with 12 to 32 GB.', 'One NVIDIA card with plenty of system RAM.', 'Good candidate to test on the RTX PRO 4000.',
+          'Little known and very relevant for cards with 12 to 32 GB.', 'One NVIDIA card with plenty of system RAM.', 'Worth testing if your card has 12 to 32 GB of memory.',
           'https://github.com/V3sr/chonk.cpp'),
 ]

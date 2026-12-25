@@ -175,6 +175,8 @@ class Door(gateway.Handler):
             if p.endswith("/chat/completions") or p == "/api/chat" and engine in ("llama_cpp", "llamafile", "ik_llama_cpp"):
                 return self._chat(body, up)
         body, guard = self._words(body)
+        if engine == "rai" and isinstance(body.get("messages"), list):
+            body["messages"] = gateway.without_system(body["messages"])
         if not guard.on:
             return self._pass_on_json(body)
         lines = p.startswith("/api/") and engine == "ollama"

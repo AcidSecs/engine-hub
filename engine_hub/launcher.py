@@ -101,6 +101,20 @@ def _port_open(port):
         return False
 
 
+def _taken(port):
+    """True when a program answers at this port, or holds it without answering."""
+    if _port_open(port):
+        return True
+    with socket.socket() as s:
+        if not plat.IS_WIN:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)      # a port that was closed a moment ago counts as free
+        try:
+            s.bind(("127.0.0.1", int(port)))
+        except OSError:
+            return True
+    return False
+
+
 def _free_port():
     """A port on this computer that nobody uses, picked by the system."""
     with socket.socket() as s:
@@ -253,7 +267,9 @@ def start(eid, cfg, hw, port=8080):
         raise RuntimeError("An engine started by the Hub is already running. Stop it first.")
     if eid == "ollama":
         port = OLLAMA_PORT
-    if _port_open(port) and eid != "ollama":          # otherwise the Hub would take another program for its engine
+    if _taken(port) and eid == "ollama":
+        raise RuntimeError("Ollama is already running on this computer, outside the Hub. Quit it from its icon near the clock (on Linux: sudo systemctl stop ollama), then press Start again.")
+    if _taken(port):          # otherwise the Hub would take another program for its engine
         raise RuntimeError("Something is already using port %d. Stop it first, or choose another port in Settings." % int(port))
     inner = _free_port() if DOOR else port
     args = build_command(eid, cfg, hw, inner)

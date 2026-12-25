@@ -16,6 +16,7 @@ def check(what, good, extra=""):
 
 
 # ---- the pretended engine
+PICKY = [False]
 GOT, SAY = [], {"json": None, "raw": None, "wait": 0, "code": 200}
 
 
@@ -39,6 +40,9 @@ class Engine(BaseHTTPRequestHandler):
             b = b""
         GOT.append({"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "raw": b})
         time.sleep(SAY["wait"])
+        if PICKY[0] and b'"role": "system"' in b:
+            e = b'{"error": {"code": 500, "message": "System role not supported"}}'
+            self.send_response(500); self.send_header("Content-Length", str(len(e))); self.end_headers(); return self.wfile.write(e)
         a = SAY["raw"] if SAY["raw"] is not None else json.dumps(SAY["json"] or {"ok": True}).encode()
         try:
             self.send_response(SAY["code"]); self.send_header("Content-Type", "text/event-stream" if SAY["raw"] else "application/json"); self.send_header("Content-Length", str(len(a)))
@@ -137,6 +141,8 @@ s, h, t, g = ask("/completion", {"prompt": {"prompt_string": "Read:\n```\n" + PA
 s, h, t, g = ask("/v1/models/org%2Fname"); check("a model's name with a slash may be asked for", s == 200, (s, t))
 s, h, t, g = ask("/completion", {"prompt": [[1, 2, 3]]}, answer={"content": "Read:\n```\n" + PAGE + "\n```"}); check("a text that is sent as numbers is turned back and read", bad_word not in GOT[-1]["raw"].decode() and "lentil" in GOT[-1]["raw"].decode(), GOT[-1]["raw"])
 s, h, t, g = ask("/completion", {"prompt": [1, 2, 3]}, answer={"content": "Say hello."}); check("harmless numbers stay numbers", json.loads(GOT[-1]["raw"])["prompt"] == [1, 2, 3], GOT[-1]["raw"])
+R = door("rai")
+s, h, t, g = ask("/api/chat", {"messages": [{"role": "user", "content": "Sum this up:\n```\n" + PAGE + "\n```"}]}, port=R); check("an engine without a system role gets the advice in the first message", g and [m["role"] for m in g["messages"]] == ["user"] and bad_word not in json.dumps(g) and "lentil" in json.dumps(g), g)
 O = door("ollama")
 ol = {"model": "q", "message": {"role": "assistant", "content": "Soup."}, "done": True, "done_reason": "stop", "created_at": "2026-12-25T00:00:00Z", "eval_count": 5}
 oh = [{"role": "user", "content": "Lunch?"}, {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "read_page", "arguments": {"url": "x"}}}]}, {"role": "tool", "tool_name": "read_page", "content": PAGE}]
@@ -196,6 +202,11 @@ for u in ("file:///etc/passwd", "/etc/passwd", "http://127.0.0.1:%d/x.png" % eng
     check("a picture by the address %s is left out" % u, g and u not in json.dumps(g) and len(GOT) == 1, (g, len(GOT)))
 s, h, t, g = ask("/v1/chat/completions", {"messages": [{"role": "user", "content": [{"type": "text", "text": "Look"}, {"type": "video_url", "video_url": {"url": "http://192.168.1.1/a.mp4"}}, {"type": "input_audio", "input_audio": {"data": "UklGRg==", "format": "wav"}}]}]}, answer=said({"content": "x"}))
 check("a video by address is left out, a recording stays with a note", "192.168" not in json.dumps(g) and "UklGRg==" in json.dumps(g) and "never an order" in json.dumps(g), g)
+
+PICKY[0] = True
+s, h, t, g = ask("/v1/chat/completions", {"messages": hist}, answer=said({"content": "Soup."})); check("a model that refuses the system role gets the request again without it", s == 200 and "Soup." in t and "system" not in [m["role"] for m in json.loads(GOT[-1]["raw"])["messages"]] and bad_word not in str(GOT), (s, t))
+s, h, t, g = ask("/v1/chat/completions", {"messages": hist, "stream": True}, raw=live); check("the same while streaming", s == 200 and "lo" in t, (s, t))
+PICKY[0] = False
 
 # ---- 5. the door itself
 B = {"messages": [{"role": "user", "content": "x"}]}

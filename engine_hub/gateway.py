@@ -469,6 +469,20 @@ def _friendly(e):
     return "Nothing answered at the engine's address. Start an engine in Engine Hub first (%s)." % (str(e)[:120])
 
 
+def without_system(messages):
+    """Some engines and models (RAI, Gemma 2) know no system role. Its words then stand in front of the first message of the person."""
+    words = [_text_of(m.get("content") or "") for m in messages if isinstance(m, dict) and m.get("role") in ("system", "developer")]
+    rest = [dict(m) if isinstance(m, dict) else m for m in messages if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))]
+    i = next((i for i, m in enumerate(rest) if isinstance(m, dict) and m.get("role") == "user"), None)
+    head = "\n\n".join(w for w in words if w)
+    if i is None:
+        return [{"role": "user", "content": head}] + rest if head else rest
+    c = rest[i].get("content")
+    if head:
+        rest[i]["content"] = [{"type": "text", "text": head}] + c if isinstance(c, list) else head + "\n\n" + (c or "")
+    return rest
+
+
 class Call:
     """One request to the engine that can be broken off, so that the engine stops working for a program that has gone away."""
     def __init__(self, base, path, body, key, method="POST", headers=None, timeout=1800):
@@ -477,18 +491,32 @@ class Call:
         h = dict(headers or {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
         if key:
             h["Authorization"] = "Bearer " + key
+        self.again = None      # the same request for a model that knows no system role
         if isinstance(body, dict):
+            m = body.get("messages")
+            if isinstance(m, list) and any(isinstance(x, dict) and x.get("role") in ("system", "developer") for x in m):
+                self.again = dict(body, messages=without_system(m))
             body = json.dumps(body).encode()
         self.args = (method, u.path.rstrip("/") + path, body, h)
 
     def open(self):
+        """The engine's answer. An error of the engine is raised as EngineSaid."""
         self.c.request(*self.args)
-        return self.c.getresponse()
+        r = self.c.getresponse()
+        if r.status < 400:
+            return r
+        b = r.read()
+        if self.again and re.search(rb"(?i)system[ _]?(?:role|message|prompt)|role[^{}]{0,80}system", b):
+            method, path, _body, h = self.args; self.c.close()
+            self.c.request(method, path, json.dumps(self.again).encode(), h)
+            r = self.c.getresponse()
+            if r.status < 400:
+                return r
+            b = r.read()
+        raise EngineSaid(r.status, b)
 
     def json(self):
-        r = self.open(); b = r.read()
-        if r.status >= 400:
-            raise EngineSaid(r.status, b)
+        b = self.open().read()
         return json.loads(b.decode("utf-8", "replace"))
 
     def stop(self):
@@ -567,8 +595,6 @@ class Handler(BaseHTTPRequestHandler):
         """Passes the answer on while it is being made."""
         r = call.open()
         try:
-            if r.status >= 400:
-                raise EngineSaid(r.status, r.read())
             self._begin_sse(r.getheader("Content-Type") or "text/event-stream")
             while True:
                 c = r.read1(16384)
@@ -751,8 +777,6 @@ class Handler(BaseHTTPRequestHandler):
         """Real streaming for plain chat (no tools): engine chunks become Anthropic events as they arrive."""
         o["stream"] = True
         call = Call(up["base"], "/chat/completions", o, up["key"]); r = call.open()
-        if r.status >= 400:
-            raise EngineSaid(r.status, r.read())
         with r:
             self._begin_sse(); w = self.wfile
             mid = "msg_" + uuid.uuid4().hex[:20]

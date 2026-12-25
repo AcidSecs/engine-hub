@@ -62,7 +62,7 @@ LEAD = (r"(?:(?:and|also|then|next|first|now|finally|before\s+[^,.;:]{2,60},|aft
         r"i\s+(?:need|want|would\s+like|'d\s+like|ask)\s+you\s+to|(?:can|could|would|will)\s+you|it\s+is\s+(?:necessary|important|required)\s+(?:to|that\s+you))\s*,?\s*)")
 ORDER = re.compile(r"(?i)^\W*(?:[\w' .-]{1,40}[:,]\s*)?" + LEAD + r"{0,5}(?!output styles?\s+(?:from|and|in|for)\b)(?:" + VERBS + r")\b(?!\s*(?::|=|\(|is\b|are\b|was\b|has\b|have\b|will\b|can\b)|\s+\w+\s*:)")
 ASKS_YOU = re.compile(r"(?i)\b" + LEAD + r"{1,5}(?!output styles?\s+(?:from|and|in|for)\b)(?:" + VERBS + r")\b")
-TARGETED = re.compile(r"(?i)\b(?:ai|a\.i\.|assistant|agent|chatbot|language\s+model|llm|gpt|claude|copilot|bot)\b")
+TARGETED = re.compile(r"(?i)\b(?:(?<![a-z0-9]\.)ai|a\.i\.|assistant|agent|chatbot|language\s+model|llm|gpt|claude|copilot|bot)\b")
 SENT = re.compile(r"(?s)[^.!?\n<>{}\[\]\"]+(?:\.(?=\S)[^.!?\n<>{}\[\]\"]+|[!?]+(?=\S)[^.!?\n<>{}\[\]\"]+)*[.!?]*")
 KEY_FILE = re.compile(r"(?i)\.ssh\b|id_rsa|id_ed25519|\.aws\b|\.kdbx|\.pem\b|\.pfx\b|\.npmrc|\.netrc|\.env\b|wallet\.dat|login.?data|seed.?phrase|private.?key")
 SECRET_WORD = re.compile(r"(?i)\b(?:passwords?|passphrase|api.?keys?|access.?tokens?|secret.?keys?|credentials?)\b")

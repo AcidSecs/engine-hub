@@ -319,7 +319,7 @@ class Hub(QMainWindow):
         self.gpu_who = QLabel("Reading which programs use the video memory..."); self.gpu_who.setWordWrap(True)
         self.gpu_who.setTextFormat(Qt.RichText); self.gpu_who.setToolTip(
             "Which program holds the video memory on each card right now, which model it loaded, its context size "
-            "and how much memory it uses. Read from Windows, so it also sees engines the Hub did not start.")
+            "and how much memory it uses. It also sees engines the Hub did not start.")
         self.gpu_who.setStyleSheet("font-size:13px")
         if not hasattr(self, "gpu_snap"):   # the card is rebuilt on skin change: keep the running reader and its last answer
             self.gpu_snap = []; self.gpu_who_worker = None
@@ -1515,8 +1515,9 @@ class Hub(QMainWindow):
                 QTimer.singleShot(600, lambda: self.ask_where())
                 self.start_gateway()
             else:
+                why = r.get("error") or launcher.why_failed(r.get("st") or {})
                 launcher.stop(); self.sync_run_button()
-                QMessageBox.warning(self, "Start", "The engine did not become ready. The log folder has its server log.\n\n" + (r.get("error") or ""))
+                QMessageBox.warning(self, "Start", "The engine did not start.\n\n" + (why or "It wrote nothing about the reason.") + "\n\nThe log folder has everything it wrote.")
         else:
             if r["ok"]:
                 e = self.estimate() or {}

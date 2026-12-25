@@ -38,7 +38,7 @@ jobs:
           pip install -r engine_hub/requirements.txt pyinstaller
       - name: Linux libraries Qt needs
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0 libgomp1 libwayland-server0
       - name: Smoke test (window builds, every engine selectable)
         run: python ci/smoke_window.py
       - name: Test the agent-tool gateway, compatibility test and catalog
@@ -79,6 +79,12 @@ jobs:
           QT_QPA_PLATFORM=offscreen "$P" --self-test "$RUNNER_TEMP/self_test.txt" || true
           cat "$RUNNER_TEMP/self_test.txt"
           grep -q "SELF TEST PASSED" "$RUNNER_TEMP/self_test.txt"
+      - name: The same on an empty Ubuntu 24.04 with exactly the libraries that the download page names
+        if: runner.os == 'Linux'
+        run: |
+          LIBS=$(grep -o 'sudo apt install lib[^`]*' .github/release-notes.md | head -1 | sed 's/sudo apt install //')
+          docker run --rm -v "$PWD/dist:/d:ro" -v "$RUNNER_TEMP:/m" -e HUB_TEST_MODEL=/m/small.gguf -e QT_QPA_PLATFORM=offscreen ubuntu:24.04 \
+            bash -c "apt-get update -q >/dev/null && apt-get install -y -q --no-install-recommends $LIBS >/dev/null && /d/EngineHub/EngineHub --self-test /m/bare.txt; cat /m/bare.txt; grep -q 'SELF TEST PASSED' /m/bare.txt"
       - name: Make the download file
         shell: bash
         run: |

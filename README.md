@@ -85,7 +85,7 @@ python ci/get_bundled_engines.py
 python engine_hub/app.py
 ```
 
-The fourth line fetches the official llama.cpp build and checks it. On Ubuntu or Debian you also need: `sudo apt install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0`. Intel Macs can run the Hub this way, without the built-in llama.cpp.
+The fourth line fetches the official llama.cpp build and checks it. On Ubuntu or Debian you also need: `sudo apt install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0 libgomp1 libwayland-server0`. Intel Macs can run the Hub this way, without the built-in llama.cpp.
 
 ## Earlier versions
 

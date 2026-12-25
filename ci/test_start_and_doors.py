@@ -65,6 +65,10 @@ if ok:
     check("a foreign name that points here is refused (DNS rebinding)", ask(p, Host="evil.example:%d" % p)[0] == 403)
     check("a form that hides its kind is refused", ask(p, "/v1/chat/completions", "POST", chat, Content_Type="text/plain")[0] == 403)
     check("the refusals are in the security log", sum(x["kind"] == "refused" for x in security_log.read()) == 4, security_log.read())
+    # ---- a start that fails says why
+    log = os.path.join(plat.data_dir(), "logs", "vllm_server.log"); os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "w") as f: f.write("old: CUDA out of memory\n"); at = f.tell(); f.write("x/llama-server: error while loading shared libraries: libgomp.so.1: cannot open shared object file\n")
+    check("a missing Linux file is named, with the way to get it", "apt install libgomp1" in launcher.why_failed({"engine": "vllm", "log_at": at}), launcher.why_failed({"engine": "vllm", "log_at": at}))
     # ---- 3. the chat page
     d = publish.read(); d["api_key"] = "SECRET-KEY-123"
     old, publish.read = publish.read, lambda: d

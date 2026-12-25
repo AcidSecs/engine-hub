@@ -3,7 +3,7 @@
 llama.cpp, Basalt and Ollama have their own code here; the other engines that can serve are described in serve_specs.py.
 Engines with nothing to start get a plain reason from serve_specs.why_not(). The launcher only ever stops a process that IT started (it remembers the process id in
 running.json); it never touches Strata or any other engine that was already running."""
-import os, json, time, subprocess, urllib.request, urllib.error
+import os, re, json, time, subprocess, urllib.request, urllib.error
 
 from plat import NO_WINDOW
 import plat
@@ -207,7 +207,7 @@ def start(eid, cfg, hw, port=8080):
     if args is None:
         raise RuntimeError("This engine has no one-click launcher yet.")
     logdir = os.path.join(DATA, "logs"); os.makedirs(logdir, exist_ok=True)
-    logf = open(os.path.join(logdir, f"{eid}_server.log"), "ab")
+    logf = open(os.path.join(logdir, f"{eid}_server.log"), "ab"); log_at = logf.tell()
     cwd = os.path.dirname(os.path.dirname(args[0])) if eid == "basalt" else None   # Basalt runs in its own folder
     env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{port}") if eid == "ollama" else None
     spec = _LAST_SPEC["v"] if eid in serve_specs.SPECS else {}
@@ -217,7 +217,7 @@ def start(eid, cfg, hw, port=8080):
     if spec.get("service") and _port_open(port):
         raise RuntimeError("Something is already using port %d. Stop it first, or choose another port in Settings." % int(port))
     p = _PROC["p"] = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=cwd, env=env, **plat.popen_new_group_kwargs())
-    st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time(),
+    st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time(), "log_at": log_at,
           "program": "" if os.path.basename(args[0]) in ("bash", "sh", "wsl.exe") else os.path.basename(args[0]),
           "alias": _LAST_ALIAS["v"] if (eid == "basalt" or spec) else ""}
     if spec:
@@ -316,6 +316,27 @@ def _wait_ready_inner(st, timeout=120):
             return False
         time.sleep(1.5)
     return False
+
+
+PACKAGES = {"libgomp.so.1": "libgomp1", "libnuma.so.1": "libnuma1", "libcurl.so.4": "libcurl4", "libvulkan.so.1": "libvulkan1", "libstdc++.so.6": "libstdc++6", "libatomic.so.1": "libatomic1"}
+
+
+def why_failed(st):
+    """In plain words why the engine did not come up, read from what it wrote since this start. "" when it wrote nothing."""
+    try:
+        with open(os.path.join(DATA, "logs", "%s_server.log" % st["engine"]), "rb") as f:
+            f.seek(int(st.get("log_at") or 0)); t = f.read()[-20000:].decode("utf-8", "replace")
+    except (OSError, KeyError, ValueError):
+        return ""
+    m = re.search(r"error while loading shared libraries: (\S+?):", t)
+    if m:
+        p = PACKAGES.get(m.group(1))
+        return "Your Linux does not have the file %s, which this engine needs.%s" % (m.group(1), " On Ubuntu or Debian, this installs it:  sudo apt install " + p if p else "")
+    lines = [re.sub(r"\x1b\[[0-9;]*m", "", l).strip() for l in t.splitlines() if l.strip()]
+    said = "The last lines it wrote:\n" + "\n".join(l[:240] for l in lines[-5:]) if lines else ""
+    if re.search(r"out of memory|failed to allocate|OutOfMemory", t, re.I):
+        return "There is not enough free memory on the graphics card for this model with these settings. Try a smaller model, a smaller context, or fewer layers on the card.\n\n" + said
+    return said
 
 
 def why_not(eid, runs=""):

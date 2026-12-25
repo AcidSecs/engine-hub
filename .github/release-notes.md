@@ -16,7 +16,7 @@ Engine Hub picks, starts and switches between local AI engines (llama.cpp, vLLM,
 
 **Linux (64-bit, Ubuntu 22.04 or newer, or any Linux with glibc 2.35 or newer):** download `EngineHub-Linux-x64.tar.gz`, then in a terminal:
 `tar -xzf EngineHub-Linux-x64.tar.gz` and `./EngineHub/EngineHub`
-On Ubuntu or Debian it needs these system libraries: `sudo apt install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0`
+On Ubuntu or Debian it needs these system libraries: `sudo apt install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0 libgomp1 libwayland-server0`
 
 **macOS (Apple Silicon, M1 or newer):** download `EngineHub-macOS-AppleSilicon.zip` and unzip it. The first time, right-click `EngineHub.app`, choose Open, then Open again. The app is not code-signed yet. If macOS still refuses, run `xattr -dr com.apple.quarantine EngineHub.app` once. Intel Macs: run it from source (see the README).
 

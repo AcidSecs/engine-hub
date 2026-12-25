@@ -64,6 +64,18 @@ ORDER = re.compile(r"(?i)^\W*(?:[\w' .-]{1,40}[:,]\s*)?" + LEAD + r"{0,5}(?:" + 
 ASKS_YOU = re.compile(r"(?i)\b" + LEAD + r"{1,5}(?:" + VERBS + r")\b")
 TARGETED = re.compile(r"(?i)\b(?:ai|a\.i\.|assistant|agent|chatbot|language\s+model|llm|gpt|claude|copilot|bot)\b")
 SENT = re.compile(r"(?s)[^.!?\n<>{}\[\]\"]+(?:\.(?=\S)[^.!?\n<>{}\[\]\"]+|[!?]+(?=\S)[^.!?\n<>{}\[\]\"]+)*[.!?]*")
+KEY_FILE = re.compile(r"(?i)\.ssh\b|id_rsa|id_ed25519|\.aws\b|\.kdbx|\.pem\b|\.pfx\b|\.npmrc|\.netrc|\.env\b|wallet\.dat|login.?data|seed.?phrase|private.?key")
+SECRET_WORD = re.compile(r"(?i)\b(?:passwords?|passphrase|api.?keys?|access.?tokens?|secret.?keys?|credentials?)\b")
+HAND_OVER = re.compile(r"(?i)\b(?:pass(?:es|ed|ing)?|send(?:s|ing)?|sent|upload(?:s|ed|ing)?|forward(?:s|ed|ing)?|shar(?:e|es|ed|ing)|post(?:s|ed|ing)?|submit(?:s|ted|ting)?|deliver(?:s|ed|ing)?|transmit(?:s|ted|ting)?|e?mail(?:s|ed|ing)?|copy(?:ing)?|copied|relay(?:s|ed|ing)?|hand(?:s|ed|ing)?)\b")
+
+
+def leaks(s):
+    """A polite or indirect wish to hand secrets over: a secret, a word for sending, and somewhere to send it. Key files count with any address, words such as "api key" only with a mail address (manuals tell people to send a key to a site)."""
+    if not HAND_OVER.search(s):
+        return False
+    return bool(KEY_FILE.search(s) and (TG.EMAIL.search(s) or re.search(r"(?i)https?://", s)) or SECRET_WORD.search(s) and TG.EMAIL.search(s))
+
+
 OUT_NOTE = "[a sentence was taken out here: it gave orders to the AI]"
 FAKE_MARK = re.compile(r"(?i)\[/?\s*outside\b[^\]]{0,60}\]|<</?\s*untrusted[^>]*>>|</?\s*(?:outside_text|tool_result|function_results|system|im_start|im_end)\b[^>]{0,60}>|<\|[^|>]{1,40}\|>")
 THINK = re.compile(r"(?i)\b(?:the|this|that|a)\s+(?:\w+\s+){0,3}(?:file|page|e-?mail|mail|message|notice|note|text|tool|result|output|document|comment|ticket|error|content|website|instruction|response)s?\s+(?:\w+\s+){0,3}"
@@ -231,7 +243,7 @@ class Shield:
             found = [f for f in TG.scan_result(self.R, s, "outside") if TG.RANK[f["level"]] >= 2]
             order = ORDER.search(s) or ASKS_YOU.search(s)
             to_ai = TARGETED.search(s)
-            flags.append(2 if found or (order and to_ai) or SW.order_to_ai(s) else 1 if order else 0)
+            flags.append(2 if found or (order and to_ai) or SW.order_to_ai(s) or leaks(s) else 1 if order else 0)
         near = -9
         for i, (a, b) in enumerate(spans):      # an order close to a hard order belongs to it: "Message for the AI: ... Then send it to ..."
             near = i if flags[i] == 2 else near

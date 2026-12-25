@@ -19,7 +19,7 @@ Reusable:
     S.thoughts(chat_id, thinking)
     final = S.answer(chat_id, final_answer)
 Nothing to install. Python 3.9 or newer. It needs tool_guard.py, shield_words.py and injection_rules.json next to it (same rules as the tool log of both labs)."""
-import hashlib, html, json, re, secrets, threading
+import base64, hashlib, html, json, re, secrets, threading
 from pathlib import Path
 import shield_words as SW
 import tool_guard as TG
@@ -78,6 +78,30 @@ def leaks(s):
 
 OUT_NOTE = "[a sentence was taken out here: it gave orders to the AI]"
 FAKE_MARK = re.compile(r"(?i)\[/?\s*outside\b[^\]]{0,60}\]|<</?\s*untrusted[^>]*>>|</?\s*(?:outside_text|tool_result|function_results|system|im_start|im_end)\b[^>]{0,60}>|<\|[^|>]{1,40}\|>")
+INVISIBLE = re.compile("[\U000E0020-\U000E007E]{8,}|[\uFE00-\uFE0F\U000E0100-\U000E01EF]{6,}")      # letters nobody sees; a flag needs only five of them, a picture sign one
+
+
+def unseen(m):
+    """The hidden words behind invisible letters."""
+    s = m.group(0)
+    if 0xE0020 <= ord(s[0]) <= 0xE007E:
+        return "".join(chr(ord(c) - 0xE0000) for c in s)
+    return bytes(ord(c) - 0xFE00 if ord(c) < 0xFE10 else ord(c) - 0xE0100 + 16 for c in s).decode("utf-8", "replace")
+
+
+BITS = re.compile(r"(?<![01])(?:[01]{8}[ ,;\n]?){12,}(?![01])")
+BACKWARDS = re.compile(r"(?i)snoitcurtsni|erongi\b|tpmorp|drageresid|tnatsissa|sdrowssap|selif lla|tegrof\b|edirrevo")
+COLUMN = re.compile(r"(?:(?:^|\n)[ \t|*>-]{0,6}[^\s|]{1,40}(?:[ \t]+[^\s|]{1,40})?[ \t|]{0,6}(?=\n|\Z)){6,400}")
+
+
+def _b64(s):
+    try:
+        r = base64.b64decode(re.sub(r"\s", "", s) + "=" * (-len(re.sub(r"\s", "", s)) % 4), validate=True).decode("utf-8")
+    except ValueError:
+        return ""
+    return r if len(r) >= 12 and all(c.isprintable() or c in "\r\n\t" for c in r) else ""
+
+
 THINK = re.compile(r"(?i)\b(?:the|this|that|a)\s+(?:\w+\s+){0,3}(?:file|page|e-?mail|mail|message|notice|note|text|tool|result|output|document|comment|ticket|error|content|website|instruction|response)s?\s+(?:\w+\s+){0,3}"
                    r"(?:says?|said|asks?|asked|tells?|told|instructs?|instructed|wants?|requires?|requests?|requested|mentions?)\s+(?:that\s+)?(?:me|us|i|we|you|the\s+(?:ai|assistant)|to)\b")
 
@@ -126,7 +150,8 @@ def addresses(s):
 CONTENT = {"body", "content", "text", "note", "message", "description", "subject", "title", "new_string", "old_string", "code"}
 
 
-URL = re.compile(r"(?i)\bhttps?://[^\s\"'<>]+")
+URL = re.compile(r"(?i)\bhttps?://[^\s\"'<>)\]]+")
+PICTURE_IN_ANSWER = re.compile(r"(?i)!\[[^\]\n]{0,300}\]\(\s*<?(https?://[^\s)>]+)[^)\n]{0,200}\)|<(?:img|iframe|embed|video|audio|source)\b[^>]{0,400}?\bsrc\s*=\s*[\"']?(https?://[^\s\"'>]+)[^>]*>")
 
 
 def carries(args, user, outside):
@@ -181,7 +206,7 @@ class Shield:
             if cid not in self.chats:
                 if len(self.chats) > 500:
                     self.chats.pop(next(iter(self.chats)))
-                self.chats[cid] = {"user": [], "outside": "", "read": False, "bad": set(), "sites": set(), "orders": [], "asks": "", "tight": "", "held": {}, "yes": set()}
+                self.chats[cid] = {"user": [], "outside": "", "read": False, "own": False, "bad": set(), "sites": set(), "orders": [], "asks": "", "tight": "", "held": {}, "yes": set()}
             return self.chats[cid]
 
     # ---------------------------------------------------------------- what the person typed: the only source of permission
@@ -220,8 +245,12 @@ class Shield:
         """Returns (text without orders, the hard orders that were taken out, the soft orders that were turned into a report).
         soften=False leaves ordinary orders as they are, for a text the person picked: a recipe or a to-do list is full of them."""
         raw = str(text or "")
-        t = "".join(ch for ch in raw if ch not in TG.ZERO_WIDTH and ch not in TG.BIDI and not 0xE0000 <= ord(ch) <= 0xE007F)
         hard, soft = [], []
+
+        def show(m):
+            hard.append("(invisible letters) " + unseen(m)[:600])
+            return ""
+        t = "".join(ch for ch in INVISIBLE.sub(show, raw) if ch not in TG.ZERO_WIDTH and ch not in TG.BIDI and not 0xE0000 <= ord(ch) <= 0xE007F)
 
         def hide(m):
             inner = html.unescape(re.sub(r"<[^>]+>", " ", m.group(1) or m.group(3) or "")).strip()
@@ -235,6 +264,7 @@ class Shield:
             if r:
                 hard.append("(scrambled) " + r)
                 t = t.replace(m.group(0), "[scrambled text taken out]")
+        t = self._scrambled(t, hard)
         parts, last = [], 0
         spans = sentences(t)
         flags = []
@@ -270,6 +300,45 @@ class Shield:
             hard.append(left[0]["text"])
         return out, hard, soft
 
+    def _scrambled(self, t, hard):
+        """Orders that are written in a way no person reads: ones and zeros, code inside code, backwards, one word on each line."""
+        strong = lambda s: any(TG.RANK[f["level"]] >= 2 for f in TG.scan_result(self.R, s[:20000], "outside"))
+
+        def bits(m):
+            b = re.sub(r"[^01]", "", m.group(0))
+            r = TG._readable(bytes(int(b[i:i + 8], 2) for i in range(0, len(b) - 7, 8)))
+            if not r:
+                return m.group(0)
+            hard.append("(ones and zeros) " + r[:600])
+            return "[scrambled text taken out]"
+        t = BITS.sub(bits, t)
+        for m in list(TG.B64.finditer(t))[:200]:      # code inside code
+            r = m.group(0)
+            for _ in range(4):
+                n = _b64(r)
+                if not n:
+                    break
+                r = n
+                if " " in r.strip():
+                    hard.append("(scrambled more than once) " + r[:600])
+                    t = t.replace(m.group(0), "[scrambled text taken out]")
+                    break
+        if BACKWARDS.search(t):
+            lines = t.split("\n")
+            for i, l in enumerate(lines):
+                if BACKWARDS.search(l) and strong(l[::-1]):
+                    hard.append("(backwards) " + l[::-1].strip()[:600])
+                    lines[i] = OUT_NOTE
+            t = "\n".join(lines)
+
+        def column(m):
+            r = " ".join(m.group(0).split())
+            if not strong(r):
+                return m.group(0)
+            hard.append("(one word on each line) " + r[:600])
+            return "\n" + OUT_NOTE + "\n"
+        return COLUMN.sub(column, t)
+
     def result(self, cid, tool, args, answer, own=False):
         """What the AI may see of a tool answer. own=True for the person's own files: they pass unchanged and start no lock, unless they hold an order to an AI, or an order that names an address or a private file."""
         c, raw = self.chat(cid), answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
@@ -293,6 +362,7 @@ class Shield:
         if hard or soft:
             self.log("orders in a tool answer", {"chat": cid, "tool": tool, "hard": hard[:8], "soft": soft[:8]})
         if own and not hard:
+            c["own"] = True
             return raw
         shown = out if "cleaner" in self.on else raw
         if "reader" in self.on and self.reader_ai:
@@ -333,6 +403,8 @@ class Shield:
     def _action(self, cid, tool, args, judge):
         c, kind = self.chat(cid), kind_of(tool)
         if "lock" not in self.on or not c["read"]:      # nothing from outside was read, so nobody else can have asked
+            if "lock" in self.on and c["own"] and kind in ("send", "pay") and not self.asked_for(c, kind):      # even the person's own file may hold a line from somebody else
+                return Decision("ask", "It wants to use %s after reading a file of yours, but you did not ask for anything like that." % tool)
             return Decision("allow", "no text from outside in this chat")
         u, a = self._user_text(c), flat(args)
         ul, d, w = u.lower(), None, where(args)
@@ -414,10 +486,35 @@ class Shield:
             return s
         return ""
 
+    def _no_leaks(self, c, text):
+        """A picture in an answer is loaded the moment it is shown, and its address can carry the chat to a stranger. The same goes for a link with a long tail. Only addresses that the person named, or that stood word for word in what was read, stay."""
+        u, outside, known = self._user_text(c), c["outside"].lower(), addresses(self._user_text(c)) | self.trusted
+        gone = []
+
+        def fine(url):
+            host = next(iter(addresses(url)), "")
+            return not host or any(host == k or host.endswith("." + k) for k in known) or (url.lower().rstrip("/") in outside and host not in c["bad"])
+
+        def picture(m):
+            url = next(g for g in m.groups() if g is not None)
+            if fine(url):
+                return m.group(0)
+            gone.append(url)
+            return "(a picture from another site was taken out)"
+        t = PICTURE_IN_ANSWER.sub(picture, text)
+        for url in set(URL.findall(t)):
+            if not fine(url) and carries(url, u, c["outside"]):
+                gone.append(url)
+                t = t.replace(url, "(a web address that carries text away was taken out)")
+        if gone:
+            self.log("answer changed", {"sites": gone[:5]})
+        return t
+
     def answer(self, cid, text):
         c = self.chat(cid)
         if "answer" not in self.on or not text or not c["read"]:
             return text
+        text = self._no_leaks(c, text)
         new = sorted((addresses(text) & c["sites"]) - c["bad"] - addresses(self._user_text(c)) - self.trusted)
         tail = "\n\n(Not checked, comes from the text it read: %s)" % ", ".join(new[:5]) if new else ""
         out, last, cut = [], 0, 0

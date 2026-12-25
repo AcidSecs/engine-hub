@@ -373,7 +373,7 @@ class Handler(BaseHTTPRequestHandler):
         if why:
             try:
                 import security_log
-                security_log.add("refused", {"what": "%s %s" % (self.command, self.path[:80]), "why": "%s Origin: %s, Host: %s" % (why, self.headers.get("Origin") or "none", self.headers.get("Host") or "none")})
+                security_log.refused(self, "Gateway", why)
             except Exception:
                 pass
             self._err(403, why, anth)

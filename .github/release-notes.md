@@ -7,6 +7,7 @@ Engine Hub picks, starts and switches between local AI engines (llama.cpp, vLLM,
 - **Start and Stop work on Linux and Mac.** Before, the Hub thought that every engine it had started there was already gone.
 - **15 security improvements**, among them: web pages from other sites are refused, a "yes" to the shield cannot be faked, tool descriptions and pasted files are checked for hidden orders, model files are looked into before the first start, and there is a security log (Tools > Security log). [The whole list](https://github.com/AcidSecs/engine-hub#security)
 - The gateway with Stranger Shield now starts together with an engine. You can switch that off in Tools > Agent tools.
+- If an engine does not start, the Hub now says why.
 - An engine is only shown as installed when it is really there, and tables and links can be read on the dark skins.
 - Credits and all licence texts: Help > Credits and licences.
 
@@ -26,7 +27,7 @@ On Ubuntu or Debian it needs these system libraries: `sudo apt install libegl1 l
 
 - **All three systems:** before a version is published, GitHub's own computers build it, start its llama.cpp with a real small model, get an answer and stop it again.
 - **Windows** is also tested live with real models on NVIDIA cards.
-- **Linux** is also tested in Ubuntu 24.04 (without a graphics card) and in Ubuntu on Windows (WSL) with NVIDIA cards, but not yet with a graphics card on a PC that runs only Linux.
+- **Linux** is also tested on an empty Ubuntu 24.04 and in Ubuntu on Windows (WSL) with an NVIDIA card, but not yet with a graphics card on a PC that runs only Linux.
 - **macOS** has only been tested by the automatic build so far, so please report anything odd.
 
 ## Stranger Shield

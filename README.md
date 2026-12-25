@@ -11,9 +11,10 @@
 | The window, and every engine in the list | Tested | Tested | Tested by the automatic build |
 | llama.cpp starts with a real model, answers and stops | Tested | Tested | Tested by the automatic build |
 | Engines on a graphics card | Tested with NVIDIA cards | Tested with NVIDIA cards in Ubuntu on Windows (WSL), not yet on a PC that runs only Linux | Not tested yet |
-| Download buttons for Ollama, Strata, KoboldCpp, llamafile, llama-swap and Kinetic | New in 1.5.1, please report anything odd | Installed in Ubuntu 24.04. All except Strata also answered with a real model, without a graphics card | New in 1.5.1, please report anything odd |
+| Download buttons for Ollama, Strata, KoboldCpp, llamafile, llama-swap and Kinetic | New in 1.5.1, please report anything odd | Tested in Ubuntu 24.04, on the processor and most of them on an NVIDIA card. Strata installs, but was not tried with a model yet | New in 1.5.1, please report anything odd |
 | vLLM (needs an NVIDIA card) | Through WSL | Installed. Not started from the Hub on a PC that runs only Linux yet | Not available |
 | Stranger Shield | Tested, also with a real model | Tested | Tested by the automatic build |
+| 67 attacks on the Hub's own doors (foreign web pages, faked names, changed downloads, visits from the home network) | The main ones are in the automatic build | All 67 held back | The main ones are in the automatic build |
 
 "The automatic build" means GitHub's own computers: every version is built, started and tested there before it is published. Each engine's page inside the Hub says more about that engine. AMD and Intel graphics cards have not been tested by us yet.
 
@@ -31,6 +32,8 @@ Something does not work? Please tell us in the [issues](https://github.com/AcidS
 - **One-click downloads on all three systems** for Ollama, Strata, KoboldCpp, llamafile, llama-swap, Kinetic and RAI, and for vLLM on Windows (WSL) and Linux. Each file comes from its makers and is checked before it is used.
 - **Start and Stop work on Linux and Mac.** Before, the Hub thought that every engine it had started there was already gone.
 - **15 security improvements**, listed below.
+- If an engine does not start, the Hub now says why. If another program already uses its port, the Hub notices it.
+- On Linux, two small system libraries were missing from the instructions. Every build is now tried on an empty Ubuntu.
 - An engine is only shown as installed when it is really there. The texts fit every computer, not only the one they were written on. Tables and links can be read on the dark skins.
 - A credits page with all licence texts: Help > Credits and licences, or [CREDITS.md](CREDITS.md).
 

@@ -42,6 +42,12 @@ def add(kind, d=None):
         pass
 
 
+def refused(handler, where, why):
+    """A visit that a door of the Hub turned away."""
+    h = handler.headers
+    add("refused", {"what": "%s: %s %s" % (where, handler.command, handler.path[:80].split("?")[0]), "why": "%s Origin: %s, Host: %s" % (why, h.get("Origin") or "none", h.get("Host") or "none")})
+
+
 def read(limit=500):
     out = []
     for p in (FILE.replace(".jsonl", ".old.jsonl"), FILE):

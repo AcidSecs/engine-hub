@@ -4,7 +4,7 @@ questions to the running engine named in running_engine.json (see publish.py). O
 import json, secrets, threading, urllib.request, urllib.error, webbrowser, socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import local_door, publish
+import local_door, publish, security_log
 
 OWN_PAGE = {"llama_cpp": "/", "koboldcpp": "/", "llamafile": "/", "ik_llama_cpp": "/"}   # engines that serve their own chat page
 _SRV = {"srv": None, "port": 0}
@@ -72,6 +72,7 @@ class _H(BaseHTTPRequestHandler):
     def do_GET(self):
         why = local_door.refused(self)
         if why:
+            security_log.refused(self, "Chat page", why)
             return self._send(403, "text/plain; charset=utf-8", why)
         if self.path == "/info":      # only what the page shows; the engine's key stays inside the Hub
             d = publish.read()
@@ -83,6 +84,7 @@ class _H(BaseHTTPRequestHandler):
     def do_POST(self):
         why = local_door.refused(self)
         if why:
+            security_log.refused(self, "Chat page", why)
             return self._send(403, "application/json", json.dumps({"error": why}))
         try:
             n = int(self.headers.get("Content-Length") or 0)

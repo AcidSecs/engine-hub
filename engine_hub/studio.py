@@ -8,7 +8,7 @@ folder, and never delete anything. Reusable: the only Engine Hub parts used are 
 import os, io, re, json, time, base64, secrets, mimetypes, threading, urllib.request, urllib.error, urllib.parse, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import local_door, publish, connections
+import local_door, publish, security_log, connections
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -313,7 +313,9 @@ class _H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
-        if not self._host_ok() or local_door.refused(self, body=False):
+        why = local_door.refused(self, body=False) or ("" if self._host_ok() else "This address only answers programs on this computer.")
+        if why:
+            security_log.refused(self, "Studio", why)
             return self._bytes(403, "text/plain", b"Not allowed")
         p = u.path
         if p in ("/", "/index.html"):

@@ -228,6 +228,7 @@ def start(eid, cfg, hw, port=8080):
             st["stop_cmd"] = spec["stop_cmd"]   # engines inside WSL need this to end the program that runs there
     with open(_state_file(), "w", encoding="utf-8") as f:
         json.dump(st, f)
+    plat.make_private(_state_file())
     try:
         import publish
         publish.write(st, cfg, hw, "starting")   # other programs read this file to find the running model

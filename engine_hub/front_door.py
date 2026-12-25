@@ -18,6 +18,7 @@ FILE = "front_door.json"
 SWITCH = "shield.json"      # {"on": true}: written by the Hub, read here, so the switch in the window also works for a running door
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "content-length", "host", "expect"}
 OURS = {"authorization", "x-api-key", "api-key", "origin", "referer", "cookie", "x-door-word", "x-forwarded-for", "forwarded"}
+MODEL_WORK = re.compile(r"(?i)completion|chat|generat|respons|infill|invocation|predict")      # an address with such a word may start the model
 ONLY_COUNT = ("apply-template", "count_tokens", "input_tokens", "tokenize", "detokenize", "render", "embeddings", "embedding", "embed", "rerank", "reranking", "score", "classify", "pooling")
 _D = {"inner": "", "key": "", "engine": "", "word": "", "data": "", "switch": (0, True), "seen": False}
 
@@ -63,6 +64,8 @@ class Door(gateway.Handler):
         why = local_door.refused(self, body=False)
         if not why and (self.headers.get("Upgrade") or "").lower() == "websocket":
             why = "A lasting connection (websocket) cannot be looked through, so it is not passed on."
+        if not why and re.search(r"[#\\\x00-\x20]|%2[ef]|%5c|%23|%00|(?:^|/)\.\.?(?:/|$)", self.path.split("?")[0], re.I):      # an engine may read such an address differently than this door
+            why = "This address is not written in the usual way, so it is not passed on."; local_door.drain(self)
         if why:
             self._log_refused(why); self._err(403, why, anth)
         return bool(why)
@@ -94,10 +97,10 @@ class Door(gateway.Handler):
         if not chunked and not n.isdigit():
             return self._err(411, "The request does not say how long it is.", anth)
         kind = (self.headers.get("Content-Type") or "").lower()
-        if "json" not in kind and (p.startswith("/api/blobs/") or re.search(r"(?:^|/)(?:audio|upload|uploads|files)(?:/|$)", p)):      # a model file or a recording on its way to the engine
+        if "json" not in kind and re.match(r"/(?:api/blobs|audio|upload|uploads|files)(?:/|$)", p) and not MODEL_WORK.search(p):      # a model file or a recording on its way to the engine
             return self._safely(lambda: self._pass_on(self._pieces() if chunked else self._measured(int(n)), None if chunked else n), anth)
         if kind.startswith("multipart/"):
-            return self._err(415, "This request cannot be looked through.", anth)
+            local_door.drain(self); return self._err(415, "This request cannot be looked through.", anth)
         if not chunked and int(n) > local_door.MAX_BODY:
             return self._err(413, "The request is too big (limit %d MB)." % (local_door.MAX_BODY // 1000000), anth)
         try:
@@ -157,8 +160,10 @@ class Door(gateway.Handler):
         except (ValueError, RecursionError):      # an engine might read it differently than this door
             return self._err(400, "The request was not valid JSON.")
         last, up, engine = p.rsplit("/", 1)[-1], self._up(), _D["engine"]
-        if not isinstance(body, dict) or last in ONLY_COUNT:
+        if last in ONLY_COUNT and (not MODEL_WORK.search(p) or re.fullmatch(r"(?:/v1)?/(?:chat/completions|responses)/input_tokens", p)):
             return self._pass_on(raw, str(len(raw)))
+        if not isinstance(body, dict):
+            return self._pass_on_json(self._words(body)[0]) if isinstance(body, list) else self._err(400, "The request is not a JSON object.")
         if last == "responses":
             return self._styled(talk_styles.Responses, "/responses", body, up)
         if isinstance(body.get("messages"), list) and all(isinstance(m, dict) for m in body["messages"]):
@@ -168,7 +173,11 @@ class Door(gateway.Handler):
                 return self._ollama(body)
             if p.endswith("/chat/completions") or p == "/api/chat" and engine in ("llama_cpp", "llamafile", "ik_llama_cpp"):
                 return self._chat(body, up)
-        self._pass_on_json(self._words(body))
+        body, guard = self._words(body)
+        if not guard.on:
+            return self._pass_on_json(body)
+        lines = p.startswith("/api/") and engine == "ollama"
+        self._one_text(gateway.Call(up["base"] if self.path.startswith("/v1/") else _D["inner"], re.sub(r"^/v1(?=/)", "", self.path), dict(body, stream=False), up["key"]), guard, bool(body.get("stream", lines)), lines)
 
     def _ollama(self, body):
         up = self._up(); up["base"] = _D["inner"]
@@ -177,13 +186,15 @@ class Door(gateway.Handler):
 
     def _words(self, body):
         """Every other request: one text instead of a chat, or a chat inside something else. Each text and each chat in it is cleaned, however deep it stands."""
-        notes = []
+        import shield_messages
+        notes, self.guards = [], []
+        self.beside = gateway.beside_the_chat(body) if isinstance(body, dict) else ""
         body = self._deep(body, notes)
-        if notes and isinstance(body.get("prompt"), str):
+        if notes and isinstance(body, dict) and isinstance(body.get("prompt"), str):
             body["prompt"] = body["prompt"] + "\n\n" + "\n".join(notes)
-        return body
+        return body, shield_messages.Guards(self.guards)
 
-    TEXTS = ("prompt", "prompt_string", "input_prefix", "input_suffix", "suffix", "memory", "text", "query", "system", "instruction")
+    NO_TEXT = ("model", "grammar", "template", "chat_template", "json_schema", "schema", "format", "stop", "stop_sequences", "stop_sequence", "options", "type", "role", "id", "name", "url", "data", "image", "keep_alive", "slot", "lora", "path", "filename", "samplers")
 
     def _deep(self, v, notes, level=0):
         M = gateway._made()
@@ -199,10 +210,15 @@ class Door(gateway.Handler):
                 chats = x if x and all(isinstance(c, list) for c in x) else [x]
                 if v.get("tools") or v.get("functions"):
                     raise ValueError("Tools are only possible at /v1/chat/completions, where every step can be checked.")
-                done = [gateway.guard_messages(c, None, self._up(), v.get("model"))[0] for c in chats]
+                done = [gateway.guard_messages(c, None, self._up(), v.get("model"), None, self.beside or gateway.beside_the_chat(v)) for c in chats]
+                self.guards += [g for _m, _t, _f, g in done if g]
+                done = [d[0] for d in done]
                 out[k] = done if chats is x else done[0]
-            elif k in self.TEXTS and (isinstance(x, str) or isinstance(x, list) and any(isinstance(t, str) for t in x)):
-                out[k] = M.plain(x)
+            elif k in ("documents", "context", "search_results", "rag_context", "chat_template_kwargs") and level == 0:      # looked through already
+                out[k] = x
+            elif k == "prompt" and isinstance(x, (str, list, dict)) or k not in self.NO_TEXT and (isinstance(x, str) and len(x) > 20 or isinstance(x, list) and any(isinstance(t, str) for t in x) and k not in ("images", "image_data", "multimodal_data")):
+                out[k], g = M.prompt(x, outside=self.beside)
+                self.guards.append(g)
             elif k in ("images", "image_data", "multimodal_data") and isinstance(x, list):
                 out[k], n = self._loose(x, keep=k == "multimodal_data"); notes += n
             else:
@@ -291,6 +307,7 @@ class Door(gateway.Handler):
 
     def _close(self):
         import hmac
+        local_door.drain(self)      # or Windows cuts the line and the answer is lost
         if not hmac.compare_digest(self.headers.get("X-Door-Word") or "", _D["word"]):
             return self._err(403, "Only the Hub closes this door.")
         self._send(200, {"closed": True})

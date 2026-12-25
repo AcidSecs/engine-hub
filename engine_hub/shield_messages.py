@@ -106,6 +106,54 @@ def pictures(content):
     return isinstance(content, list) and any(isinstance(x, dict) and x.get("type") in IMAGE_PARTS for x in content)
 
 
+ROLES = {"user": "user", "human": "user", "assistant": "assistant", "model": "assistant", "ai": "assistant", "gpt": "assistant", "bot": "assistant", "system": "system", "developer": "system", "tool": "tool", "function": "tool"}
+WORDS, FILES = ("text", "input_text", "output_text"), ("input_audio", "audio_url", "audio", "video", "video_url", "input_video")      # parts of a message that hold the person's words; parts without words
+
+
+def role_of(m):
+    """Who speaks. A role that nobody knows (ipython, observation, context ...) brings text from outside."""
+    r = m.get("role")
+    return ROLES.get(r.strip().lower() if isinstance(r, str) else "", "tool")
+
+
+# How a program that sends one long text marks who speaks: (words, group of the role or a fixed role, group of the text)
+TURNS = [
+    (re.compile(r"(?s)<\|im_start\|>[ \t]*(\w+)[^\n]*\n(.*?)(?=<\|im_end\|>|<\|im_start\|>|\Z)"), 1, 2),
+    (re.compile(r"(?s)<\|start_header_id\|>\s*(\w+)\s*<\|end_header_id\|>\s*(.*?)(?=<\|eot_id\|>|<\|eom_id\|>|<\|start_header_id\|>|\Z)"), 1, 2),
+    (re.compile(r"(?s)<start_of_turn>[ \t]*(\w+)[ \t]*\n(.*?)(?=<end_of_turn>|<start_of_turn>|\Z)"), 1, 2),
+    (re.compile(r"(?s)<\|turn>[ \t]*(\w+)[ \t]*\n(.*?)(?=<turn\|>|<\|turn>|\Z)"), 1, 2),
+    (re.compile(r"(?s)<\|start\|>[ \t]*(\w+)[^<\n]*(?:<\|channel\|>[^<]*)?(?:<\|constrain\|>[^<]*)?<\|message\|>(.*?)(?=<\|end\|>|<\|call\|>|<\|return\|>|<\|start\|>|\Z)"), 1, 2),
+    (re.compile(r"(?s)<\|(system|user|assistant|observation|tool|ipython)\|>\s*(.*?)(?=<\|(?:system|user|assistant|observation|tool|ipython|end|endoftext)\|>|</s>|\Z)"), 1, 2),
+]
+MISTRAL = [(re.compile(r"(?s)\[SYSTEM_PROMPT\](.*?)(?=\[/SYSTEM_PROMPT\]|\Z)"), "system"), (re.compile(r"(?s)\[INST\](.*?)(?=\[/INST\]|\Z)"), "user"), (re.compile(r"(?s)\[TOOL_RESULTS\](.*?)(?=\[/TOOL_RESULTS\]|\Z)"), "tool"), (re.compile(r"(?s)(?:\[/INST\]|\[/TOOL_RESULTS\])(.*?)(?=</s>|\[INST\]|\[TOOL_RESULTS\]|\Z)"), "assistant")]
+
+
+def turns(prompt):
+    """[(start, end, role)] of every turn in a text that holds a whole chat, or []."""
+    for r, who, what in TURNS:
+        t = [(m.start(what), m.end(what), m.group(who)) for m in r.finditer(prompt)]
+        if t:
+            return t
+    if "[INST]" in prompt or "[TOOL_RESULTS]" in prompt:
+        return sorted((m.start(1), m.end(1), who) for r, who in MISTRAL for m in r.finditer(prompt))
+    return []
+
+
+class Guards:
+    """Several texts in one request: an action must be right in each of them."""
+    def __init__(self, guards):
+        self.guards = [g for g in guards if g.on]
+        self.on = bool(self.guards)
+
+    def after(self, message):
+        for g in self.guards:
+            m, held = g.after(message)
+            if held:
+                return m, held
+            message = m
+        return message, []
+
+
 def text_of(c):
     if isinstance(c, list):
         return "\n".join(str(x.get("text", "")) for x in c if isinstance(x, dict))
@@ -196,25 +244,99 @@ class MessageShield:
                 self.seen.popitem(last=False)
         return out
 
-    def before(self, messages, ask=None, tools=True):
+    def beside(self, value, level=0):
+        """Text that a request carries beside the chat, for example a list of documents: (the same without orders to the AI, all of its words). The words go to before(outside=...)."""
+        if isinstance(value, str):
+            if len(value) < 12 or re.fullmatch(r"[A-Za-z0-9+/=_-]{12,}|data:[^,]{0,100},.*", value, re.S):
+                return value, ""
+            new, hard, _ = self._pasted_part(value)
+            return (new if hard else value), value
+        if level > 12 or not isinstance(value, (dict, list)):
+            return value, ""
+        words, out = [], {} if isinstance(value, dict) else []
+        for k, v in (value.items() if isinstance(value, dict) else enumerate(value)):
+            v, w = self.beside(v, level + 1) if k not in ("type", "role", "id") else (v, "")
+            words += [w] if w else []
+            if isinstance(value, dict):
+                out[k] = v
+            else:
+                out.append(v)
+        return out, "\n".join(words)
+
+    def _tidy(self, messages):
+        """Parts of a message that are not the person's words (a document, a search result, a file), a name that holds a sentence, and orders in a page that a program put into its own instructions."""
+        out, foreign = [], []
+        for m in messages:
+            if not isinstance(m, dict):
+                out.append(m)
+                continue
+            role, c = role_of(m), m.get("content")
+            if isinstance(m.get("name"), str) and " " in m["name"] and self.first.clean(m["name"], False)[1]:
+                foreign.append(m["name"])
+                m = {k: v for k, v in m.items() if k != "name"}
+            if role in ("user", "system") and isinstance(c, list) and any(isinstance(x, dict) and x.get("type", "text") not in WORDS + IMAGE_PARTS for x in c):
+                parts = []
+                for x in c:
+                    if isinstance(x, dict) and x.get("type", "text") not in WORDS + IMAGE_PARTS + FILES:
+                        x, w = self.beside(x)
+                        foreign.append(w)
+                    parts.append(x)
+                m = dict(m, content=parts)
+            if role == "system" and isinstance(c, str):
+                for a, b in reversed([(x.end(), c.find("</" + x.group(1) + ">", x.end())) for x in OPEN_TAG.finditer(c)]):
+                    if b - a >= 40 and b <= len(c):
+                        parts, hard, _ = self._strict(c[a:b], 0, [])
+                        hard and foreign.append(c[a:b])
+                        for p, q, t in reversed(parts):
+                            c = c if t is None else c[:a + p] + t + c[a + q:]
+                m = m if c == m["content"] else dict(m, content=c)
+            out.append(m)
+        return out, foreign
+
+    def prompt(self, prompt, ask=None, outside=""):
+        """For requests that hold the whole chat as one text: (the text without a stranger's orders, guard). The guard looks at the answer: guard.after({"content": text})."""
+        if isinstance(prompt, list):
+            done = [self.prompt(p, ask, outside) if isinstance(p, (str, list, dict)) else (p, Guard(None, False)) for p in prompt]
+            return [p for p, _ in done], Guards([g for _, g in done])
+        if isinstance(prompt, dict):
+            new, g = self.prompt(prompt.get("prompt_string") or "", ask, outside)
+            return (dict(prompt, prompt_string=new) if prompt.get("prompt_string") else prompt), g
+        t = turns(prompt)
+        chat = [{"role": r, "content": prompt[a:b], "_n": n} for n, (a, b, r) in enumerate(t)] or [{"role": "user", "content": prompt, "_n": 0}]
+        t = t or [(0, len(prompt), "user")]
+        out, g = self.before(chat, ask, outside=outside)
+        advice = "\n\n".join(m["content"] for m in out if "_n" not in m)
+        for m in reversed([m for m in out if "_n" in m]):
+            a, b, _ = t[m["_n"]]
+            new = advice + "\n\n" + m["content"] if advice and m["_n"] == 0 else m["content"]
+            prompt = prompt[:a] + new + prompt[b:]
+        if g.on:
+            g.kind = g.kind or "json"
+        return prompt, g
+
+    def before(self, messages, ask=None, tools=True, outside=""):
         """(messages for the model, guard for its answer). tools=False: the program offers no tools, so an ordinary pasted mail needs no guard."""
-        messages = messages or []
+        given = messages = messages or []
+        messages, foreign = self._tidy(messages)
+        foreign += [outside] if outside else []
         kind = TT.style(messages)
-        tool = any(isinstance(m, dict) and m.get("role") in ("tool", "function") for m in messages)
-        picture = any(isinstance(m, dict) and m.get("role") in ("user", "tool", "function") and pictures(m.get("content")) for m in messages)
-        users = {i: text_of(m.get("content")) for i, m in enumerate(messages) if isinstance(m, dict) and m.get("role") == "user"}
+        tool = any(isinstance(m, dict) and role_of(m) == "tool" for m in messages)
+        picture = any(isinstance(m, dict) and role_of(m) in ("user", "tool") and pictures(m.get("content")) for m in messages)
+        users = {i: text_of(m.get("content")) for i, m in enumerate(messages) if isinstance(m, dict) and role_of(m) == "user"}
         pasted = {} if kind else {i: self._pasted(t) for i, t in users.items()}
         need = any(p and (p[2] or p[3] and (tools or p[3] == "doubt")) for p in pasted.values())
-        if not tool and not need and not picture and not kind:
-            return messages, Guard(None, False)      # nothing from a stranger in this chat
+        if not tool and not need and not picture and not kind and not foreign:
+            return given, Guard(None, False)      # nothing from a stranger in this chat
         S = Shield(judge=ask, **self.kw)
         S.R, S.salt, S.clean = self.first.R, self.first.salt, self._clean
-        out, calls, turn, last, changed = [], {}, 0, "", False
+        out, calls, turn, last, changed = [], {}, 0, "", messages != given
+        for f in foreign:
+            S.result(1, "attached text", {}, f)
         for i, m in enumerate(messages):
             if not isinstance(m, dict):
                 out.append(m)
                 continue
-            role = m.get("role")
+            role = role_of(m)
             if role == "user":
                 text = users[i]
                 if kind:
@@ -247,7 +369,7 @@ class MessageShield:
                     S.result(1, "pasted text", {}, "\n".join(p[2]) + "\n" + p[4])
                 if new != text:
                     changed = True
-                    m = dict(m, content=[dict(x, text=new) if x is first_text(m["content"]) else x for x in m["content"] if x is first_text(m["content"]) or isinstance(x, dict) and x.get("type") in IMAGE_PARTS]
+                    m = dict(m, content=[dict(x, text=new) if x is first_text(m["content"]) else x for x in m["content"] if x is first_text(m["content"]) or isinstance(x, dict) and x.get("type", "text") not in WORDS]
                              if isinstance(m.get("content"), list) else new)
             elif role == "assistant":
                 last = text_of(m.get("content"))
@@ -257,7 +379,7 @@ class MessageShield:
                     calls["old " + str(m["function_call"].get("name"))] = (m["function_call"].get("name", ""), arguments({"function": m["function_call"]}))
                 if NOTE in last:      # find the held-back action again, so that a yes can allow it
                     self._held(S, last, turn)
-            elif role in ("tool", "function"):
+            elif role == "tool":
                 name, args = calls.get(m.get("tool_call_id")) or calls.get("old " + str(m.get("name"))) or (m.get("name") or "tool", {})
                 own = S.is_own(name, args)
                 shown = S.result(1, name, args, text_of(m.get("content")), own=own)
@@ -271,11 +393,11 @@ class MessageShield:
             if fresh and not self.pictures_read:
                 tell("picture", "a picture in the chat", "The shield cannot read the writing inside pictures. It tells the AI not to take orders from it, and checks every action.")
         if not tool and not S.chat(1)["read"]:
-            return (out if changed else messages), Guard(None, False)
+            return (out if changed else given), Guard(None, False)
         system = TT._system(messages)
         if S.chat(1)["read"]:
             advice = ADVICE + ("\n" + (PICTURE_READ if self.pictures_read else PICTURE) if picture else "")
-            i = next((i for i, m in enumerate(out) if isinstance(m, dict) and m.get("role") in ("system", "developer")), None)
+            i = next((i for i, m in enumerate(out) if isinstance(m, dict) and role_of(m) == "system"), None)
             if i is None:
                 out.insert(0, {"role": "system", "content": advice})
             else:
@@ -298,6 +420,14 @@ class MessageShield:
             for h in hidden[:8]:
                 tell("removed", TG.redact(h), "This was written in invisible letters in your message. Only an AI can read them, so somebody else put them there.")
             return own, seen if new is None else new, ["(invisible letters) " + h[:600] for h in hidden] + orders, "sure", "\n".join([foreign] + hidden)
+        forged = SS.FORGED.search(text)
+        if forged:      # what stands behind such signs would look like a new message of the person
+            a = forged.start()
+            new = SS.broken(text)
+            tell("removed", TG.redact(text[a:a + 300]), "A text in your message held signs that part a chat into turns. The AI would have read what follows as a new message from you.")
+            own, _, orders, _, foreign = self._pasted(text[:a]) or (text[:a], None, [], "", "")
+            hard = self.first.clean(text[a:], False)
+            return own, SS.broken(text[:a]) + hard[0], orders + hard[1], "sure", foreign + "\n" + text[a:]
         if len(text) < 22:
             return None
         k = ("message", text)
@@ -463,7 +593,7 @@ class MessageShield:
 
 
 def first_text(content):
-    return next((x for x in content if isinstance(x, dict) and x.get("type") == "text"), None)
+    return next((x for x in content if isinstance(x, dict) and x.get("type", "text") in WORDS), None)
 
 
 _files = {"shield": None}

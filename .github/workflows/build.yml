@@ -1,26 +1,39 @@
-name: Publish finished files
-# Puts the Windows and Linux files of a build online while its Mac build still waits for a free Mac. The normal release step replaces this release later.
+name: Mac file for 1.5.0
+# Builds the Mac file of v1.5.0 on whichever kind of Mac is free first and adds it to the release.
 on:
   push:
     branches: [publish-1.5.0]
 permissions:
   contents: write
-  actions: read
 jobs:
-  publish:
-    runs-on: ubuntu-latest
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
         with:
-          path: release
-          merge-multiple: true
-          run-id: 51783684152
-          github-token: ${{ github.token }}
+          ref: v1.5.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r engine_hub/requirements.txt pyinstaller
+      - run: |
+          python ci/smoke_window.py && python ci/test_agent_tools.py && python ci/test_shield.py && python ci/test_new_engines.py
+      - run: |
+          pyinstaller --noconfirm --windowed --name EngineHub --paths engine_hub --add-data "engine_hub/assets:assets" --add-data "engine_hub/servers:servers" --add-data "engine_hub/web:web" --add-data "engine_hub/injection_rules.json:." engine_hub/app.py
+          mkdir release && test -d dist/EngineHub.app
+          ditto -c -k --sequesterRsrc --keepParent dist/EngineHub.app release/EngineHub-macOS-AppleSilicon.zip
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.5.0 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "already there"; exit 0; fi
-          (cd release && sha256sum * > SHA256SUMS.txt && ls -l)
-          { echo "**The macOS file is not here yet.** GitHub is short of free Macs right now, so the Mac build is still waiting. It is added as soon as it has run. Until then Mac users can take version 1.4.2."; echo; cat .github/release-notes.md; } > notes.md
-          gh release create v1.5.0 release/* -R "$GITHUB_REPOSITORY" --verify-tag --title "Engine Hub v1.5.0" --notes-file notes.md
+          if gh release view v1.5.0 -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -q macOS; then echo "the other Mac was faster"; exit 0; fi
+          cd release
+          gh release download v1.5.0 -R "$GITHUB_REPOSITORY" -p SHA256SUMS.txt
+          shasum -a 256 EngineHub-macOS-AppleSilicon.zip >> SHA256SUMS.txt
+          gh release upload v1.5.0 EngineHub-macOS-AppleSilicon.zip SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
+          gh release edit v1.5.0 -R "$GITHUB_REPOSITORY" --notes-file ../.github/release-notes.md

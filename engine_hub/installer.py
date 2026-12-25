@@ -13,6 +13,7 @@ import plat
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serve_specs as S
+import new_model_engines
 
 from plat import NO_WINDOW
 VS = r"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
@@ -343,7 +344,13 @@ EXTRA.update({"ik_llama_cpp": install_ik_llama, "bitnet_cpp": install_bitnet, "l
               "exllamav3": install_exllamav3, "tabbyapi": install_exllamav3, "exllamav2": install_exllamav3})
 
 
+for _eid in new_model_engines.BY_ID:
+    EXTRA[_eid] = (lambda say, _e=_eid: new_model_engines.install(_e, say))
+
+
 def can_install(eid):
+    if eid in new_model_engines.BY_ID:
+        return True      # ready-made for Windows, Linux and macOS
     if not plat.IS_WIN:
         # Windows-only recipes (Visual Studio builds, Windows release zips, winget) are not offered on Linux and macOS yet.
         # The Linux recipes (WSL_RECIPES) run natively in bash there; plain pip recipes run as they are.

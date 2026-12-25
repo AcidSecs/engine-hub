@@ -521,6 +521,10 @@ SPECS = {
 for _eid in WSL_TABLE:
     SPECS[_eid] = _wsl_spec(_eid)
 
+import new_model_engines
+for _eid in new_model_engines.BY_ID:      # ready-made llama.cpp builds for brand-new models
+    SPECS[_eid] = new_model_engines.spec(_eid)
+
 # Engines that have nothing to start. Each has the plain reason the window shows.
 NO_SERVER = {
     "polystrata": "PolyStrata is source code that has to be built before it can serve. The Hub cannot build it yet.",

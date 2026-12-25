@@ -30,6 +30,12 @@ def local_programs_dir():
     return os.path.join(os.path.expanduser("~"), ".local", "bin")
 
 
+def machine_is_intel():
+    """True on a processor of the Intel/AMD family (used to tell Intel Macs from Apple Silicon ones)."""
+    import platform
+    return platform.machine().lower() in ("x86_64", "amd64")
+
+
 def exe(name):
     """'basalt' -> 'basalt.exe' on Windows, unchanged elsewhere. Names that already end in .exe are handled."""
     if IS_WIN:

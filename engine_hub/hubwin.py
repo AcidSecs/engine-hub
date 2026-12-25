@@ -145,9 +145,16 @@ class Hub(QMainWindow):
         QTimer.singleShot(200, self.detect_hardware)
         QTimer.singleShot(2500, self.who_refresh)
         QTimer.singleShot(4000, self.guard_startup)
+        QTimer.singleShot(6000, self.newest_engine_list)
         self.timer = QTimer(self); self.timer.timeout.connect(self.live_refresh); self.timer.start(15000)
         if not S.get("welcomed") and "--nowelcome" not in sys.argv:
             QTimer.singleShot(1500, self.welcome)
+
+    def newest_engine_list(self):
+        """Fetches the public list of ready-made engines for new models in the background; new ones show up at the next start."""
+        import threading, new_model_engines
+        if QApplication.platformName() != "offscreen":
+            threading.Thread(target=new_model_engines.refresh, daemon=True).start()
 
     # ------------------------------------------------------------------ menu bar
     def fit_to_screen(self):

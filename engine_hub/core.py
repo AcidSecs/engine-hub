@@ -23,11 +23,12 @@ from catalog_c import ENGINES_C
 from catalog_d import ENGINES_D
 from catalog_e import ENGINES_E
 from catalog_f import ENGINES_F
+import new_model_engines
 import sysinfo, profiler, optimizer, executor
 from optimizer import QUESTIONS, choose_engine
 
 APP = "EngineHub"
-ENGINES = ENGINES_A + ENGINES_B + ENGINES_C + ENGINES_D + ENGINES_E + ENGINES_F
+ENGINES = ENGINES_A + ENGINES_B + ENGINES_C + ENGINES_D + ENGINES_E + ENGINES_F + new_model_engines.catalog()
 BY_ID = {e["id"]: e for e in ENGINES}
 optimizer.init(ENGINES)
 ENGINE_ROOT = os.environ.get("ENGINE_HUB_ROOT") or (
@@ -42,7 +43,7 @@ os.makedirs(LOGS, exist_ok=True)
 executor.init(DATA)
 
 import skins
-VERSION = "1.4.2"
+VERSION = "1.5.0"
 REPO_URL = "https://github.com/AcidSecs/engine-hub"
 DEVELOPER = "Soroosh Hedayat"
 COMPANIES = "Acid Secs Productions Inc. & VectorNine Systems Inc."

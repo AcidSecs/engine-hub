@@ -1,5 +1,10 @@
 
 
+## New in 1.5.0
+
+- Ready-made engines for brand-new models. Some new models only run on a special version of llama.cpp that you would have to build yourself. We build them for Windows, Linux and Mac on [our engine page](https://github.com/AcidSecs/engine-hub-engines), free, with credit to the people who wrote them. The Hub installs them with one click and checks the download first.
+- An engine appears in the Hub only after it ran its real model on at least one system. Each entry says where it was tested and where not. The Hub reads the newest list from that page when it starts, so new engines show up at the next start without a new Hub version. At the release of 1.5.0 the first five (Raon, SenseNova, GigaChat4, Kolibri, Hy4) were still being built and tested.
+
 ## New in 1.4.2
 
 - Two more in the list, 109 in total: LocalMaxxer (Qwen 4 on an 8 GB card) and NeuralSplice (a layer in front of your engine that tries to make it faster). Both are for reading only: the Hub does not install or start them, and neither has been tested here yet.

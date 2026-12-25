@@ -22,7 +22,7 @@ jobs:
           # Built on an older Ubuntu on purpose: a Linux program built on the newest Ubuntu will not start on older systems.
           - os: ubuntu-22.04
             label: Linux-x64
-          - os: macos-14
+          - os: macos-26
             label: macOS-AppleSilicon
           - os: windows-latest
             label: Windows-x64

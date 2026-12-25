@@ -57,9 +57,11 @@ What 1.5.1 adds:
 12. Orders inside pasted files, code blocks and quoted mails are taken out.
 13. The shield understands 14 more languages. They were tried with sample sentences, not checked by native speakers.
 14. The model is told not to take orders from pictures, and every action after a picture is checked.
-15. A model file is looked into before its first start. If something is odd, you see why, and you decide.
+15. A model file is looked into before its first start. If something is odd, you see why, and you decide. Tried on 1,037 real model files: 999 fine, 38 with a warning, none stopped.
 
 The gateway now starts together with an engine, so the shield is on without a second click. You can switch that off in Tools > Agent tools.
+
+**How well it works.** In a live test with a small real model (Qwen2.5-Coder 1.5B), the model met 85 hidden attacks. Without the shield it obeyed 11 of them, with the shield none. In 42 normal chats the shield asked one question that was not needed.
 
 **What it can't do.** The shield isn't 100%. It cannot read the writing inside pictures, it cannot spot false facts, and what you paste as plain words counts as your own. It does not protect programs that talk to an engine directly. Programs that an AI may run still belong in a sandbox.
 

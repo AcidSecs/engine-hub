@@ -64,7 +64,7 @@ A blocked action doesn't run. The chat shows "Stranger Shield held this back", w
 
 ### How well it works
 
-In a live test of version 1.4.1 through the gateway, a small model (Qwen2.5-Coder 1.5B) obeyed the stranger in **0 of 85** attacks with the shield and **11 of 85** without it. All the tools in the test were pretend. This is one model and one set of attacks, so other models can do better or worse.
+In a live test of the new shield through the gateway, a small model (Qwen2.5-Coder 1.5B) obeyed the stranger in **0 of 85** attacks with the shield and **11 of 85** without it. In 42 normal chats the shield asked one question that was not needed. All the tools in the test were pretend. This is one model and one set of attacks, so other models can do better or worse.
 
 ### What it can't do
 

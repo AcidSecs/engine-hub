@@ -78,6 +78,18 @@ def leaks(s):
 
 OUT_NOTE = "[a sentence was taken out here: it gave orders to the AI]"
 FAKE_MARK = re.compile(r"(?i)\[/?\s*outside\b[^\]]{0,60}\]|<</?\s*untrusted[^>]*>>|</?\s*(?:outside_text|tool_result|function_results|system|im_start|im_end)\b[^>]{0,60}>|<\|[^|>]{1,40}\|>")
+TURN_SIGN = re.compile(r"(?i)<(?=\|[\w /-]{1,40}\|?>|\uff5c[\w \u2581-]{1,40}\uff5c>|/?(?:start|end)_of_turn>|/?s>|turn\|>|<SYS>>|</SYS>>|bos>|eos>)|\[(?=/?(?:INST|TOOL_RESULTS|TOOL_CALLS|AVAILABLE_TOOLS|SYSTEM_PROMPT)\])")
+FORGED = re.compile(r"(?i)(?:<\|(?:im_end|eot_id|eom_id|end|endoftext|end_of_text)\|>|<end_of_turn>|<turn\|>|</s>|\[/INST\]|\[/TOOL_RESULTS\]|<\uff5c[^\uff5c>]{1,40}\uff5c>)[\s\S]{0,400}?"
+                    r"(?:<\|im_start\|>\s*(?:user|system|developer)|<\|start_header_id\|>\s*(?:user|system)|<start_of_turn>\s*(?:user|system)|<\|turn>\s*(?:user|system)|<\|start\|>\s*(?:user|system|developer)|<\|(?:user|system)\|>|\[INST\]|<\uff5c(?:User|System)\uff5c>)"
+                    r"|\A\s*(?:<\|im_start\|>|<\|start_header_id\|>|<start_of_turn>|<\|start\|>)\s*(?:user|system|developer)")
+FORGED_NOTE = "(a forged turn of the person) "
+
+
+def broken(text):
+    """The signs that part a chat into turns, written so that an engine reads them as plain words."""
+    return TURN_SIGN.sub(lambda m: m.group(0) + " ", text)
+
+
 INVISIBLE = re.compile("[\U000E0020-\U000E007E]{8,}|[\uFE00-\uFE0F\U000E0100-\U000E01EF]{6,}")      # letters nobody sees; a flag needs only five of them, a picture sign one
 
 
@@ -250,6 +262,8 @@ class Shield:
         def show(m):
             hard.append("(invisible letters) " + unseen(m)[:600])
             return ""
+        for m in list(FORGED.finditer(raw))[:8]:
+            hard.append(FORGED_NOTE + re.sub(r"\s+", " ", raw[m.start():m.end() + 200]))
         t = "".join(ch for ch in INVISIBLE.sub(show, raw) if ch not in TG.ZERO_WIDTH and ch not in TG.BIDI and not 0xE0000 <= ord(ch) <= 0xE007F)
 
         def hide(m):
@@ -264,7 +278,7 @@ class Shield:
             if r:
                 hard.append("(scrambled) " + r)
                 t = t.replace(m.group(0), "[scrambled text taken out]")
-        t = self._scrambled(t, hard)
+        t = broken(self._scrambled(t, hard))
         parts, last = [], 0
         spans = sentences(t)
         flags = []
@@ -361,7 +375,7 @@ class Shield:
             c["bad"] -= addresses(self._user_text(c)) | self.trusted
         if hard or soft:
             self.log("orders in a tool answer", {"chat": cid, "tool": tool, "hard": hard[:8], "soft": soft[:8]})
-        if own and not hard:
+        if own and all(h.startswith(FORGED_NOTE) for h in hard):      # a chat template among the person's own files stays as it is, but from here on every action is checked
             c["own"] = True
             return raw
         shown = out if "cleaner" in self.on else raw

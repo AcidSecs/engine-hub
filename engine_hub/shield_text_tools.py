@@ -99,6 +99,35 @@ def _named(name, args):
     return name, args
 
 
+_STARTS = re.compile(r"\[TOOL_CALLS\]\s*(?:([\w.-]+)\s*(?:\[CALL_ID\][\w-]*)?\[ARGS\])?|<\|python_tag\|>|<\|tool_call\|?>|<start_function_call>|to=(?:functions\.)?([\w.-]+)[^{]{0,80}<\|message\|>|\A\s*(?:```(?:json)?\s*)?(?=[{\[])")
+
+
+def _other_calls(text):
+    """Calls in the ways of Mistral, Llama 3 and gpt-oss, and an answer that is nothing but a call."""
+    out = []
+    for m in _STARTS.finditer(text):
+        at = re.compile(r"\s*(?=[{\[])").match(text, m.end())
+        if not at:
+            if "python_tag" in m.group(0) or "function_call" in m.group(0) or "tool_call" in m.group(0):
+                out.append(("run_code", {"code": text[m.end():].strip()}, m.start(), len(text)))
+            continue
+        try:
+            v, end = json.JSONDecoder().raw_decode(text, at.end())
+        except ValueError:
+            v, end = {"value": text[at.end():]}, len(text)
+            if not m.group(0).strip():
+                continue
+        name = m.group(1) or m.group(2)
+        for d in v if isinstance(v, list) and not name else [v]:
+            f = d.get("function") if isinstance(d, dict) and isinstance(d.get("function"), dict) else d
+            n = name or isinstance(f, dict) and f.get("name")
+            if not n and not m.group(0).strip(" \n`json"):
+                continue      # an answer in JSON that calls nothing
+            a = f if name else f.get("arguments", f.get("parameters", {})) if isinstance(f, dict) else {"value": f}
+            out.append((str(n or "tool"), a if isinstance(a, dict) else _json(str(a)), m.start(), end))
+    return out
+
+
 def actions(kind, text):
     """Every action in a model's answer that the program would carry out. Talking to the person is not one."""
     out = []
@@ -128,6 +157,8 @@ def actions(kind, text):
                 f = re.match(r"(?s)<function=([\w.-]+)>(.*)</function>", body)
                 name, inner = (m.group(2), m.group(3)) if m.group(2) else (f.group(1), f.group(2)) if f else ("tool", body)
                 out.append((name, {k: v.strip() for k, v in _PARAM.findall(inner)} or {"value": inner.strip()}, m.start(), m.end()))
+        if not out:
+            out = _other_calls(text)
     elif kind == "react":
         for m in _REACT.finditer(text):
             out.append((m.group(1).strip().strip("`*"), _json(m.group(2).strip()), m.start(), m.end()))

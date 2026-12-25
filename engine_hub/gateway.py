@@ -60,7 +60,7 @@ def _pictures(messages):
         return messages, False
 
 
-def guard_messages(messages, tools, up, model, functions=None):
+def guard_messages(messages, tools, up, model, functions=None, outside=""):
     """The one place where a chat goes through the shield, whichever way the program talks: (messages for the model, tools, old functions, the guard for its answer or None)."""
     if not _state["shield"]:
         return messages, tools, functions, None
@@ -75,19 +75,52 @@ def guard_messages(messages, tools, up, model, functions=None):
         tools = M.tools(tools)
     if functions:
         functions = M.tools(functions)
-    messages, guard = M.before(messages, ask, tools=bool(tools or functions))
+    messages, guard = M.before(messages, ask, tools=bool(tools or functions), outside=outside)
     return messages, tools, functions, guard
 
 
 def _guarded(body, up):
     """Cleans the chat in the body. Returns the guard that checks the model's next step, or None when the shield is off."""
-    m, t, f, guard = guard_messages(body.get("messages") or [], body.get("tools"), up, body.get("model"), body.get("functions"))
+    m, t, f, guard = guard_messages(body.get("messages") or [], body.get("tools"), up, body.get("model"), body.get("functions"), beside_the_chat(body))
     body["messages"] = m
     if t:
         body["tools"] = t
     if f:
         body["functions"] = f
     return guard
+
+
+def beside_the_chat(body):
+    """Pages and documents that a program sends next to the chat: cleaned in place. Returns their words."""
+    if not _state["shield"]:
+        return ""
+    words, more = [], body.get("chat_template_kwargs")
+    if isinstance(more, dict):
+        body["chat_template_kwargs"] = more = dict(more)
+    for d in (body, more):
+        for k in ("documents", "context", "search_results", "rag_context") if isinstance(d, dict) else ():
+            if isinstance(d.get(k), (str, list, dict)) and d[k]:
+                d[k], w = _made().beside(d[k])
+                words += [w] if w else []
+    return "\n".join(words)
+
+
+ANSWERS = ("text", "content", "response", "generated_text", "completion", "output", "results", "choices", "data", "outputs")
+
+
+def check_texts(v, guard, level=0):
+    """The answer to a request that was one long text, whichever engine wrote it: every text in it goes through the guard."""
+    if isinstance(v, list):
+        return [guard.after({"role": "assistant", "content": x})[0].get("content") if isinstance(x, str) and level else check_texts(x, guard, level + 1) for x in v]
+    if not isinstance(v, dict) or level > 6:
+        return v
+    out = dict(v)
+    for k in ANSWERS:
+        if isinstance(v.get(k), str):
+            out[k] = guard.after({"role": "assistant", "content": v[k]})[0].get("content") or ""
+        elif isinstance(v.get(k), (list, dict)):
+            out[k] = check_texts(v[k], guard, level + 1)
+    return out
 
 
 def _checked(ch, guard):
@@ -627,9 +660,12 @@ class Handler(BaseHTTPRequestHandler):
         if p in ("/completions", "/embeddings"):
             if self.rename:
                 body["model"] = pick_model(body.get("model"), up)
+            guard = None
             if p == "/completions" and _state["shield"] and body.get("prompt"):
-                body["prompt"] = _made().plain(body["prompt"])
-            return self._live(Call(up["base"], p, body, up["key"]))
+                body["prompt"], guard = _made().prompt(body["prompt"])
+            if not (guard and guard.on):
+                return self._live(Call(up["base"], p, body, up["key"]))
+            return self._one_text(Call(up["base"], p, dict(body, stream=False), up["key"]), guard, bool(body.get("stream")))
         self._err(404, "Unknown address " + p)
 
     # ---- OpenAI chat
@@ -661,6 +697,15 @@ class Handler(BaseHTTPRequestHandler):
                 if fixed:
                     ch["finish_reason"] = "tool_calls"
                 _checked(ch, guard)
+
+    def _one_text(self, call, guard, want_stream, lines=False):
+        """The answer to one long text. It is looked at as a whole, so a program that streams gets it in one piece."""
+        kind = "application/x-ndjson" if lines else "text/event-stream"
+        r = check_texts(self._wait(call, b": still working\n\n" if want_stream and not lines else None, kind), guard)
+        if not want_stream:
+            return self._send(200, r)
+        self._begin_sse(kind)
+        self.wfile.write(json.dumps(r).encode() + b"\n" if lines else b"data: " + json.dumps(r).encode() + b"\n\ndata: [DONE]\n\n"); self.wfile.flush()
 
     # ---- the ways of talk_styles.py: the engine gets the request in its own way, only cleaned
     def _styled(self, style, path, body, up, stream_default=False, kind="text/event-stream", beat=b": still working\n\n"):

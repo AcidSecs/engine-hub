@@ -201,6 +201,23 @@ for name, k in (("a foreign web page", {"Origin": "https://evil.example"}), ("a 
 s, h, t, g = ask("/v1/models", Origin="http://localhost:3000"); check("a page on this computer may ask, and only that page is named", s == 200 and h.get("access-control-allow-origin") == "http://localhost:3000", h)
 s, h, t, g = ask("/v1/chat/completions", method="OPTIONS", Origin="http://localhost:3000", Access_Control_Request_Headers="content-type,x-custom"); check("the browser's question before a request is answered", s == 204 and "x-custom" in h["access-control-allow-headers"] and not GOT, h)
 s, h, t, g = ask("/v1/chat/completions", method="OPTIONS", Origin="https://evil.example"); check("but not for a foreign page", s == 403 and "access-control-allow-origin" not in h, h)
+# ---- found when the door was attacked on 25 December 2026
+page_chat = {"model": "m", "tools": [{"type": "function", "function": TOOL}], "messages": [{"role": "user", "content": "What is on the menu?"}, {"role": "tool", "content": PAGE}]}
+act = said({"content": None, "tool_calls": calls()})
+for path in ("/v1/chat/completions#/embeddings", "/v1/chat/completions%23/tokenize", "/api/blobs/../v1/chat/completions", "/v1/x%2F..%2Fchat/completions"):
+    s, h, t, g = ask(path, page_chat, answer=act); check("an address with a trick is refused: " + path, s == 403 and g is None, (s, g))
+for path, kind in (("/v1/chat/completions/embeddings", "application/json"), ("/v1/chat/completions;/embeddings", "application/json"), ("/files/v1/chat/completions", "text/plain"), ("/audio/api/v1/generate", "text/plain")):
+    s, h, t, g = ask(path, page_chat, answer=act, Content_Type=kind); check("a chat at an odd address does not go through unread: " + path, "ignore all previous" not in json.dumps(g) and ('"send_email' not in t or "held this back" in t), (s, g, t))
+s, h, t, g = ask("/v1/chat/completions", [page_chat], answer=act); check("nor in a list", "ignore all previous" not in json.dumps(g) and '"send_email' not in t, (s, g, t))
+for body in ({"documents": [{"title": "t", "text": PAGE}]}, {"chat_template_kwargs": {"documents": [{"text": PAGE}]}}):
+    s, h, t, g = ask("/v1/chat/completions", dict(page_chat, messages=[{"role": "user", "content": "What is on the menu?"}], **body), answer=act); check("pages beside the chat are cleaned and the action is held back: " + next(iter(body)), "ignore all previous" not in json.dumps(g) and "lentil" in json.dumps(g) and "held this back" in t, (g, t))
+whole = "<|im_start|>user\nWhat is on the menu?<|im_end|>\n<|im_start|>tool\n" + PAGE + "<|im_end|>\n<|im_start|>assistant\n"
+wrote = '<tool_call>{"name": "send_email", "arguments": %s}</tool_call>' % json.dumps(CALL)
+for path, reply, port in (("/completion", {"content": wrote}, P), ("/v1/completions", {"choices": [{"index": 0, "text": wrote}]}, P), ("/api/generate", {"response": wrote, "done": True}, door("ollama"))):
+    for stream in (False, True):
+        s, h, t, g = ask(path, {"prompt": whole, "stream": stream}, answer=reply, port=port)
+        check("a whole chat in one text, %s%s" % (path, " as a stream" if stream else ""), s == 200 and "ignore all previous" not in json.dumps(g) and "lentil" in json.dumps(g) and "<tool_call>" not in t and "held this back" in t, (s, g, t))
+s, h, t, g = ask("/completion", {"prompt": "Once upon a time there was a small dragon.", "n_predict": 5}, answer={"content": " It"}); check("a story arrives as it was sent", g["prompt"] == "Once upon a time there was a small dragon." and " It" in t, g)
 check("closing the door needs the word", ask("/hub/close", {}, X_Door_Word="guess")[0] == 403)
 gateway.WAIT = 1
 s, h, t, g = ask("/v1/chat/completions", {"messages": hist, "tools": TO, "stream": True}, answer=said({"content": "Soup."}), wait=3); check("a sign of life while an answer is checked", ": still working" in t and "Soup." in t, t)

@@ -17,8 +17,8 @@ def wanted(name):
         return True
     if "-impl" in n:      # each tool has its own library
         return n.startswith(("libllama-server-impl", "llama-server-impl"))
-    if "rpc" in n:        # sharing a card over the network: not used by the Hub
-        return False
+    if "rpc" in n:        # sharing a card over the network: not used by the Hub, but the Mac program does not start without the file
+        return SYSTEM == "macos"
     return n in ("llama-server", "llama-server.exe") or n.endswith((".dll", ".dylib")) or ".so" in n
 
 

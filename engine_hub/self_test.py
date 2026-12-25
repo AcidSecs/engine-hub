@@ -40,7 +40,7 @@ def run(out_file):
     def engine():
         exe = ready_engines.bundled_llama()
         if not exe:
-            return "llama.cpp is missing"[:0]
+            return False
         r = subprocess.run([exe, "--version"], capture_output=True, text=True, errors="replace", timeout=60, stdin=subprocess.DEVNULL, creationflags=plat.NO_WINDOW)
         t = " ".join((r.stdout + r.stderr).split())
         lines.append("      " + t[-160:])

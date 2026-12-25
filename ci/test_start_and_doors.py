@@ -69,7 +69,7 @@ if ok:
     d = publish.read(); d["api_key"] = "SECRET-KEY-123"
     old, publish.read = publish.read, lambda: d
     c = chatpage.ensure_server(); s, h, t = ask(c, "/info")
-    check("the chat page does not give away the engine's key", s == 200 and "SECRET" not in t and "SmolLM2" in t, t)
+    check("the chat page does not give away the engine's key", s == 200 and "SECRET" not in t and os.path.splitext(os.path.basename(model))[0] in t, t)
     check("the chat page has rules for scripts", "nonce-" in ask(c, "/")[1].get("Content-Security-Policy", ""))
     check("the chat page is closed to foreign names", ask(c, "/info", Host="evil.example")[0] == 403)
     publish.read = old
@@ -89,7 +89,7 @@ if not plat.IS_WIN:
     for eid in serve_specs.WSL_TABLE:
         if not serve_specs.WSL_TABLE[eid]["cmd"].count("devices cpu"):
             check("%s listens only for this computer" % eid, "0.0.0.0" not in " ".join(serve_specs._wsl_spec(eid)({"model": model}, {}, 9000)["args"]))
-    check("files with keys are private", os.stat(publish.path()).st_mode & 0o077 == 0 and os.stat(security_log.FILE).st_mode & 0o077 == 0)
+    check("files with keys are private", os.stat(publish.path()).st_mode & 0o077 == 0 and os.path.isfile(security_log.FILE) and os.stat(security_log.FILE).st_mode & 0o077 == 0)
 security_log.add("held", {"what": "password: hunter2hunter2", "why": "test"})
 check("secrets are blacked out in the log", "hunter2" not in json.dumps(security_log.read()), security_log.read()[:1])
 import core

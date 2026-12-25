@@ -41,7 +41,7 @@ Something does not work? Please tell us in the [issues](https://github.com/AcidS
 What 1.5.2 adds:
 
 1. **Pictures are read.** Orders in them are covered with a grey bar. Faint, turned, upside-down and see-through writing is read as well. It reads Chinese, Japanese, English and about 45 languages with Latin letters. In any other script the model is told that nobody could read the picture.
-2. **A front door for every engine.** The engine itself moves to a hidden port, and engines that can ask for a key (llama.cpp, vLLM) get a new secret one at each start.
+2. **A front door for every engine.** The engine itself moves to a hidden port, and engines that can ask for a key (llama.cpp, vLLM, Strata) get a new secret one at each start.
 3. **Foreign web pages are refused at the engine as well**, not only at the gateway.
 4. **Pasted text** without any mark is recognised when it looks like a mail, a page or a log. If it is not clear whose words they are, the action becomes a question.
 5. **Scrambled orders** are found: base64, hex, rot13, backwards, look-alike and invisible letters, comments, and orders cut into two pieces.

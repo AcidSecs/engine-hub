@@ -116,6 +116,9 @@ def _lock(eid, key, args):
     if eid == "vllm":      # in WSL: WSLENV hands the variable over
         old = os.environ.get("WSLENV", "")
         return [], dict({"VLLM_API_KEY": key}, **({"WSLENV": (old + ":" if old else "") + "VLLM_API_KEY/u"} if plat.IS_WIN else {}))
+    if eid == "strata" and "--no-api-key" in args:
+        args[args.index("--no-api-key"):args.index("--no-api-key") + 1] = ["--api-key-env", "ENGINE_HUB_KEY"]
+        return [], {"ENGINE_HUB_KEY": key}
     return [], {}
 
 

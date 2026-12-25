@@ -3,7 +3,7 @@
 llama.cpp, Basalt and Ollama have their own code here; the other engines that can serve are described in serve_specs.py.
 Engines with nothing to start get a plain reason from serve_specs.why_not(). The launcher only ever stops a process that IT started (it remembers the process id in
 running.json); it never touches Strata or any other engine that was already running."""
-import os, re, json, time, subprocess, urllib.request, urllib.error
+import os, re, json, time, subprocess, urllib.request, urllib.error, threading
 
 from plat import NO_WINDOW
 import plat
@@ -161,11 +161,31 @@ def _knows(exe, option):
 
 
 def _read_state():
-    try:
-        with open(_state_file(), "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    """What the Hub started. A file that is being written in this very moment is read again: taking it for "nothing runs" would tell every program that the engine has stopped."""
+    for i in range(20):
+        try:
+            with open(_state_file(), "r", encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            time.sleep(0.02)
+    return {}
+
+
+def _write_state(st):
+    """Written beside it and then swapped in, so nobody ever sees half a file."""
+    tmp = "%s.%d.tmp" % (_state_file(), threading.get_ident())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f)
+    plat.make_private(tmp)
+    for i in range(50):
+        try:
+            os.replace(tmp, _state_file())
+            return
+        except PermissionError:      # Windows: somebody is reading it right now
+            time.sleep(0.02)
+    os.replace(tmp, _state_file())
 
 
 _PROC = {"p": None}      # the engine this copy of the Hub started
@@ -226,9 +246,7 @@ def start(eid, cfg, hw, port=8080):
         st["service"] = bool(spec.get("service"))
         if spec.get("stop_cmd"):
             st["stop_cmd"] = spec["stop_cmd"]   # engines inside WSL need this to end the program that runs there
-    with open(_state_file(), "w", encoding="utf-8") as f:
-        json.dump(st, f)
-    plat.make_private(_state_file())
+    _write_state(st)
     try:
         import publish
         publish.write(st, cfg, hw, "starting")   # other programs read this file to find the running model
@@ -265,8 +283,7 @@ def stop():
                 pass
         if _alive(pid, st.get("program", "")):
             _end(pid, st)
-        with open(_state_file(), "w", encoding="utf-8") as f:
-            json.dump({}, f)
+        _write_state({})
         try:
             import publish
             publish.mark_stopped("stopped by the Hub")

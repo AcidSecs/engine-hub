@@ -12,6 +12,7 @@ Other programs only need: read the file, check state == "running", use base_url,
 import os, json, time, datetime, urllib.request
 
 NAME = "running_engine.json"
+DEAD = "the engine process is no longer running"
 
 
 def _data_dir():
@@ -115,7 +116,10 @@ def write(st, cfg=None, hw=None, state="starting"):
 
 def mark_ready():
     d = read()
-    if d and d.get("state") != "stopped":
+    wrong = d.get("stop_reason") == DEAD      # it answers, so it is not dead, whatever was written a moment ago
+    if d and (d.get("state") != "stopped" or wrong):
+        if wrong:
+            d.pop("stop_reason", None); d["stopped_at"] = ""
         d["state"] = "running"; d["ready_at"] = _now()
         if not d.get("model_name"):
             d["model_name"] = _model_name({"engine": d.get("engine"), "url": d.get("hub_page", "")}, {"model": d.get("model_path")})
@@ -133,4 +137,11 @@ def mark_stopped_if_dead():
     """Called when the launcher sees the process is gone: an engine that crashed must not stay 'running'."""
     d = read()
     if d and d.get("state") in ("starting", "running"):
-        mark_stopped("the engine process is no longer running")
+        try:      # look once more: the engine may have been started between the caller's look and now
+            import launcher
+            st = launcher._read_state()
+            if launcher._running(st) and st.get("pid") == d.get("pid") or d.get("pid") and launcher._alive(d["pid"], st.get("program", "")):
+                return
+        except Exception:
+            pass
+        mark_stopped(DEAD)

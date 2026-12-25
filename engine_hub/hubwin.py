@@ -1351,6 +1351,9 @@ class Hub(QMainWindow):
                                          "The Hub will not stop it. Start anyway?") != QMessageBox.Yes:
             return
         self._mem_base = sum(g["used_gb"] for g in sysinfo.detect_gpus())
+        launcher.DOOR = bool(S.get("front_door", True))      # the shield at the engine's own address
+        import front_door
+        front_door.write_switch(launcher.DATA, S.get("stranger_shield", True))
         self.status.setText(f"Starting {e['name']}... this can take a minute while the model loads")
         self.run_btn.setEnabled(False)
         self.runner = RunWorker("start", e["id"], cfg, self.hw, int(S.get("server_port", 8080))); self.runner.done.connect(self.on_run); self.runner.start()

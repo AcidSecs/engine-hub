@@ -1,15 +1,14 @@
 Engine Hub picks, starts and switches between local AI engines (llama.cpp, vLLM, Ollama, Strata and 100+ more) and explains each one in plain words. Download the file for your computer below. Nothing needs to be installed first: Python and llama.cpp are included.
 
-## New in 1.5.1
+## New in 1.5.2
 
-- **llama.cpp is inside.** The official build comes with the download. Pick a `.gguf` model and press Start. With an NVIDIA card, one click gets the faster NVIDIA version.
-- **One-click downloads on Windows, Linux and Mac** for Ollama, Strata, KoboldCpp, llamafile, llama-swap, Kinetic and RAI, and for vLLM on Windows (WSL) and Linux. The files come from their makers and are checked first.
-- **Start and Stop work on Linux and Mac.** Before, the Hub thought that every engine it had started there was already gone.
-- **15 security improvements**, among them: web pages from other sites are refused, a "yes" to the shield cannot be faked, tool descriptions and pasted files are checked for hidden orders, model files are looked into before the first start, and there is a security log (Tools > Security log). [The whole list](https://github.com/AcidSecs/engine-hub#security)
-- The gateway with Stranger Shield now starts together with an engine. You can switch that off in Tools > Agent tools.
-- If an engine does not start, the Hub now says why.
-- An engine is only shown as installed when it is really there, and tables and links can be read on the dark skins.
-- Credits and all licence texts: Help > Credits and licences.
+This version closes the three limits that Stranger Shield had.
+
+- **It reads pictures.** Writing in a picture is read on your own computer, and lines that give orders to an AI are covered before the model sees them.
+- **It guards the engine's own address.** Programs that talk to an engine directly, not through the gateway, meet the shield as well. The engine itself sits behind it on a hidden port.
+- **Pasted text gives no permission.** A mail, a web page or a log that you paste into a message no longer counts as your own words.
+- Scrambled orders, tool calls written as text, the older `functions` style, the newer `/v1/responses` style and several answers at once are checked too. [The whole list](https://github.com/AcidSecs/engine-hub#security)
+- The download is bigger, because the part that reads pictures is inside.
 
 ## Download
 
@@ -36,7 +35,7 @@ On Ubuntu or Debian it needs these system libraries: `sudo apt install libegl1 l
 
 ### How it's activated
 
-The shield is on by default. It works in the **gateway**, Engine Hub's middleman between your AI tools and the model. Since 1.5.1 the gateway starts together with an engine.
+The shield is on by default. It works in the **gateway**, Engine Hub's middleman between your AI tools and the model, and since 1.5.2 also at the address of the engine itself. The gateway starts together with an engine.
 
 1. Open Engine Hub and start an engine with a model.
 2. Press **Ctrl+G**, or choose **Tools > Agent tools**.
@@ -47,7 +46,7 @@ The tick box turns the shield on or off right away, and Engine Hub remembers it.
 
 ### What it does, step by step
 
-It starts checking once a tool brings something back into the chat, such as a web page, email or file.
+It starts checking once a tool brings something back into the chat, such as a web page, email or file, and it looks at every picture and at text that you paste.
 
 1. **Cleans the text:** it removes the hidden text and orders it finds before the model sees them.
 2. **Marks the text:** it puts a fence around what's left, so the model knows it came from outside.
@@ -69,13 +68,15 @@ In a live test of the new shield through the gateway, a small model (Qwen2.5-Cod
 ### What it can't do
 
 - It isn't 100%, and it can't spot false facts, such as a wrong price.
-- Text you paste as plain words counts as your own words. Orders inside pasted files, code blocks and quoted or forwarded mails are taken out.
-- It cannot read the writing inside pictures. The model is told not to take orders from them, and every action after a picture is checked.
-- It doesn't protect programs that skip the gateway and talk to the engine or Ollama directly.
+- It cannot listen to sound or watch video, and it only marks a picture in a script it cannot read (it reads Chinese, Japanese, English and about 45 languages with Latin letters).
+- If you paste a stranger's text that looks like your own writing, it can only ask you, not know it.
+- An engine that you start yourself, outside the Hub, has no front door.
 - It checks the command, not everything a program does once it's running. Programs an AI may run still belong in a sandbox.
 - It knows action words like "send" and "delete" in English and 14 more languages. Those were tried with sample sentences, not checked by native speakers. In other languages it interrupts you more often.
 
 ## Earlier versions
+
+New in 1.5.1: llama.cpp inside the download, one-click downloads for Ollama, Strata, KoboldCpp, llamafile, llama-swap, Kinetic, RAI and vLLM, Start and Stop on Linux and Mac, 15 security improvements, a credits page.
 
 New in 1.5.0: ready-made engines for brand-new models. Some new models only run on a special version of llama.cpp that you would have to build yourself. We build them for Windows, Linux and Mac on [our engine page](https://github.com/AcidSecs/engine-hub-engines), free, with credit to the people who wrote them, and the Hub installs them with one click. An engine appears in the list only after it ran its real model on at least one system, and each entry says where it was tested. The Hub reads the newest list from that page when it starts, so new engines show up at the next start without a new Hub version. The first five (Raon, SenseNova, GigaChat4, Kolibri, Hy4) are being built and tested now.
 

@@ -15,5 +15,9 @@ if __name__ == "__main__":
         import self_test
         code = self_test.run(sys.argv[sys.argv.index("--self-test") + 1])
         os._exit(code)
+    if "--front-door" in sys.argv:      # the small program in front of a running engine (front_door.py); no window
+        import front_door
+        front_door.main(sys.argv[sys.argv.index("--front-door") + 1])
+        os._exit(0)
     import hubwin
     hubwin.main()

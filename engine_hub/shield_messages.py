@@ -32,6 +32,7 @@ PASTED = re.compile(r"(?is)(?:^|\n)```[^\n]{0,80}\n(.{20,}?)\n```"
 
 # Signs that a long piece without any mark was written by somebody else: a mail, a web page, a log, a chat, a CV, a bill
 MAIL_HEAD = re.compile(r"(?im)^[ \t>*]*(?:from|to|subject|date|sent|cc|bcc|reply-to|von|an|betreff|gesendet|datum|de|\u00e0|objet|envoy\u00e9|para|asunto|enviado|a|oggetto|da|inviato|\u043e\u0442|\u043a\u043e\u043c\u0443|\u0442\u0435\u043c\u0430)[ \t]*:[ \t]*\S[^\n]*$")
+SUBJECT = re.compile(r"(?i)[ \t>*]*(?:subject|betreff|objet|asunto|oggetto|\u0442\u0435\u043c\u0430)[ \t]*:")
 SIGNS = [re.compile(x) for x in (
     r"(?i)\b(?:cookies?|privacy policy|terms (?:of (?:use|service)|and conditions)|all rights reserved|copyright \d{4}|sign (?:in|up)|log ?in|subscribe|newsletter|read more|share this|add to cart|skip to (?:main )?content|related articles|leave a comment|unsubscribe|click here)\b|\u00a9",
     r"(?im)^\s*(?:published|posted|updated|last modified|written by|by [A-Z][a-z]+ [A-Z])",
@@ -70,9 +71,9 @@ def pasted_spans(text):
 
 def unmarked(text, spans):
     """A long foreign text that somebody pasted without any mark: (start, end, sure). sure = it looks like a mail, a page, a log ...; not sure = it may as well be the person's own long description."""
-    if len(text) < LONG:
-        return None
     heads = list(MAIL_HEAD.finditer(text))
+    if len(text) < LONG and not any(SUBJECT.match(h.group()) for h in heads):      # "From: Toronto / To: Montreal" is a short wish, not a mail
+        return None
     for a, b in zip(heads, heads[1:]):
         if text.count("\n", a.end(), b.start()) <= 2 and not any(x <= a.start() < y for x, y in spans):
             return a.start(), len(text), True

@@ -3,7 +3,7 @@
 llama.cpp, Basalt and Ollama have their own code here; the other engines that can serve are described in serve_specs.py.
 Engines with nothing to start get a plain reason from serve_specs.why_not(). The launcher only ever stops a process that IT started (it remembers the process id in
 running.json); it never touches Strata or any other engine that was already running."""
-import os, re, json, time, subprocess, urllib.request, urllib.error, threading
+import os, re, json, time, subprocess, urllib.request, urllib.error, threading, secrets, socket
 
 from plat import NO_WINDOW
 import plat
@@ -11,6 +11,7 @@ DATA = plat.data_dir()
 import serve_specs, ready_engines
 LAUNCHABLE = {"llama_cpp", "basalt", "ollama"} | set(serve_specs.SPECS)
 OLLAMA_PORT = 11434
+DOOR = True      # engines run behind the front door (front_door.py), so that programs that talk to them directly are protected too. The Hub sets this from its settings
 _LAST_ALIAS = {"v": ""}
 _LAST_SPEC = {"v": {}}
 
@@ -98,6 +99,32 @@ def _port_open(port):
             return True
     except OSError:
         return False
+
+
+def _free_port():
+    """A port on this computer that nobody uses, picked by the system."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _lock(eid, key, args):
+    """(more arguments, more environment) that make this engine ask for the key. The key goes through the environment, not the command line, because every program can read command lines.
+    An engine that knows no key is only hidden behind a random port."""
+    if eid in ("llama_cpp", "llamafile", "ik_llama_cpp"):
+        return [], {"LLAMA_API_KEY": key}
+    if eid == "vllm":      # in WSL: WSLENV hands the variable over
+        old = os.environ.get("WSLENV", "")
+        return [], dict({"VLLM_API_KEY": key}, **({"WSLENV": (old + ":" if old else "") + "VLLM_API_KEY/u"} if plat.IS_WIN else {}))
+    return [], {}
+
+
+def _ask(st, path, data=None, timeout=5):
+    """A request to the engine itself, behind the door."""
+    h = {"Content-Type": "application/json"} if data is not None else {}
+    if st.get("inner_key"):
+        h["Authorization"] = "Bearer " + st["inner_key"]
+    return urllib.request.urlopen(urllib.request.Request((st.get("inner_url") or st["url"]) + path, data=data, headers=h), timeout=timeout)
 
 
 def build_command(eid, cfg, hw, port=8080):
@@ -201,7 +228,7 @@ def _alive(pid, name=""):
 
 def _running(st):
     """Engines such as Strata start in the background and their start command ends: for them the open port counts."""
-    return bool(st.get("pid")) and (_alive(st["pid"], st.get("program", "")) or bool(st.get("service")) and _port_open(st.get("port") or 0))
+    return bool(st.get("pid")) and (_alive(st["pid"], st.get("program", "")) or bool(st.get("service")) and _port_open(st.get("inner_port") or st.get("port") or 0))
 
 
 def status(eid=None):
@@ -223,23 +250,40 @@ def start(eid, cfg, hw, port=8080):
         raise RuntimeError("An engine started by the Hub is already running. Stop it first.")
     if eid == "ollama":
         port = OLLAMA_PORT
-    args = build_command(eid, cfg, hw, port)
+    if _port_open(port) and eid != "ollama":          # otherwise the Hub would take another program for its engine
+        raise RuntimeError("Something is already using port %d. Stop it first, or choose another port in Settings." % int(port))
+    inner = _free_port() if DOOR else port
+    args = build_command(eid, cfg, hw, inner)
     if args is None:
         raise RuntimeError("This engine has no one-click launcher yet.")
     logdir = os.path.join(DATA, "logs"); os.makedirs(logdir, exist_ok=True)
     logf = open(os.path.join(logdir, f"{eid}_server.log"), "ab"); log_at = logf.tell()
     cwd = os.path.dirname(os.path.dirname(args[0])) if eid == "basalt" else None   # Basalt runs in its own folder
-    env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{port}") if eid == "ollama" else None
+    env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{inner}") if eid == "ollama" else None
     spec = _LAST_SPEC["v"] if eid in serve_specs.SPECS else {}
     if spec:
         cwd = spec.get("cwd") or cwd
         env = dict(os.environ, **(spec.get("env") or {}))
-    if _port_open(port):          # otherwise the Hub would take another program for its engine
-        raise RuntimeError("Something is already using port %d. Stop it first, or choose another port in Settings." % int(port))
-    p = _PROC["p"] = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=cwd, env=env, **plat.popen_new_group_kwargs())
+    key, door = "", {}
+    if DOOR:
+        import front_door
+        key = secrets.token_urlsafe(32); more, extra = _lock(eid, key, args)
+        args = args + more; env = dict(env or os.environ, **extra)
+        if not extra:
+            key = ""
+        with open(os.path.join(logdir, "front_door.log"), "wb") as dlog:
+            door = front_door.open_door(port, "http://127.0.0.1:%d" % inner, key, eid, DATA, dlog)
+    try:
+        p = _PROC["p"] = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=cwd, env=env, **plat.popen_new_group_kwargs())
+    except OSError:
+        if door:
+            front_door.close_door(port, door["word"])
+        raise
     st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time(), "log_at": log_at,
           "program": "" if os.path.basename(args[0]) in ("bash", "sh", "wsl.exe") else os.path.basename(args[0]),
           "alias": _LAST_ALIAS["v"] if (eid == "basalt" or spec) else ""}
+    if door:
+        st.update(inner_port=inner, inner_url="http://127.0.0.1:%d" % inner, inner_key=key, door_pid=door["pid"], door_word=door["word"])
     if spec:
         st["ready"] = spec.get("ready") or serve_specs.OPENAI_READY
         st["openai"] = spec.get("openai", True)
@@ -260,7 +304,7 @@ def _end(pid, st):
     p = _PROC["p"] if _PROC["p"] is not None and _PROC["p"].pid == pid else None
     plat.kill_tree(pid)
     end = time.time() + 10
-    while time.time() < end and (_alive(pid, st.get("program", "")) or _port_open(st.get("port") or 0)):
+    while time.time() < end and (_alive(pid, st.get("program", "")) or _port_open(st.get("inner_port") or st.get("port") or 0)):
         time.sleep(0.2)
     if not plat.IS_WIN and _alive(pid, st.get("program", "")):
         plat.kill_tree(pid, force=True)
@@ -269,6 +313,17 @@ def _end(pid, st):
             p.wait(5)
         except subprocess.TimeoutExpired:
             pass
+
+
+def _shut_door(st):
+    """Closes the front door that belongs to the engine, and waits until the address is free."""
+    if not st.get("door_word"):
+        return
+    import front_door
+    front_door.close_door(st["port"], st["door_word"])
+    end = time.time() + 6
+    while time.time() < end and _port_open(st["port"]):
+        time.sleep(0.1)
 
 
 def stop():
@@ -283,6 +338,7 @@ def stop():
                 pass
         if _alive(pid, st.get("program", "")):
             _end(pid, st)
+        _shut_door(st)
         _write_state({})
         try:
             import publish
@@ -290,6 +346,8 @@ def stop():
         except Exception:
             pass
         return True
+    if st.get("door_word"):      # the engine has ended by itself; its door would close a little later
+        _shut_door(st); _write_state({})
     try:
         import publish
         publish.mark_stopped_if_dead()
@@ -316,12 +374,12 @@ def _wait_ready_inner(st, timeout=120):
         try:
             for path in (st.get("ready") or []):
                 try:
-                    with urllib.request.urlopen(st["url"] + path, timeout=3) as r:
+                    with _ask(st, path, timeout=3) as r:
                         if r.status == 200:
                             return True
                 except Exception:
                     continue
-            with urllib.request.urlopen(st["url"] + ("/api/version" if st.get("engine") == "ollama" else "/health"), timeout=3) as r:
+            with _ask(st, "/api/version" if st.get("engine") == "ollama" else "/health", timeout=3) as r:
                 if r.status == 200:
                     if st.get("engine") == "basalt":   # Basalt answers early; "loaded" says the weights are ready
                         if json.loads(r.read().decode() or "{}").get("loaded"):
@@ -366,14 +424,13 @@ def speed_test(st, n_predict=64):
     """Ask the running server for a short answer and read its own timings.
     Returns {'tok_s', 'latency_ms'} or raises."""
     if st.get("engine") == "ollama":
-        with urllib.request.urlopen(st["url"] + "/api/tags", timeout=10) as r:
+        with _ask(st, "/api/tags", timeout=10) as r:
             models = [m["name"] for m in json.loads(r.read().decode()).get("models", [])]
         if not models:
             raise RuntimeError("Ollama has no model yet. Pull one first (ollama pull <name>).")
         body = json.dumps({"model": models[0], "prompt": "Write a short paragraph about the sea, the waves and the wind.",
                            "stream": False, "options": {"num_predict": n_predict, "temperature": 0.2}}).encode()
-        req = urllib.request.Request(st["url"] + "/api/generate", data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=600) as r:
+        with _ask(st, "/api/generate", body, 600) as r:
             d = json.loads(r.read().decode())
         n, ns = int(d.get("eval_count") or 0), int(d.get("eval_duration") or 0)
         if n <= 0 or ns <= 0:
@@ -382,17 +439,15 @@ def speed_test(st, n_predict=64):
     if st.get("engine") == "rai":   # RAI has its own small API and reports its own speed
         body = json.dumps({"messages": [{"role": "user", "content": "Write a short paragraph about the sea, the waves and the wind."}],
                            "max_tokens": n_predict}).encode()
-        req = urllib.request.Request(st["url"] + "/api/chat", data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=300) as r:
+        with _ask(st, "/api/chat", body, 300) as r:
             d = json.loads(r.read().decode())
         if float(d.get("tok_per_sec") or 0) <= 0:
             raise RuntimeError("The server did not report a speed.")
         return {"tok_s": float(d["tok_per_sec"]), "latency_ms": float(d.get("prefill_ms") or 0)}
     if st.get("engine") == "litgpt":   # LitGPT serves /predict and returns plain text, so tokens are estimated from the words
         body = json.dumps({"prompt": "Write a short paragraph about the sea, the waves and the wind.", "max_new_tokens": n_predict}).encode()
-        req = urllib.request.Request(st["url"] + "/predict", data=body, headers={"Content-Type": "application/json"})
         t0 = time.time()
-        with urllib.request.urlopen(req, timeout=300) as r:
+        with _ask(st, "/predict", body, 300) as r:
             d = json.loads(r.read().decode())
         dt = max(time.time() - t0, 1e-3)
         words = len(str(d.get("output", "")).split())
@@ -400,15 +455,13 @@ def speed_test(st, n_predict=64):
             raise RuntimeError("The server did not answer.")
         return {"tok_s": words * 1.3 / dt, "latency_ms": 0.0}
     if st.get("engine") == "basalt" or (st.get("openai") and st.get("engine") in serve_specs.SPECS):
-        url = st["url"] + "/v1/chat/completions"
         if st.get("openai"):   # warm-up so engines that load the model on the first request (llama-swap) are not timed while loading
             warm = json.dumps({"model": st.get("alias") or "", "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 1}).encode()
-            urllib.request.urlopen(urllib.request.Request(url, data=warm, headers={"Content-Type": "application/json"}), timeout=600).read()
+            _ask(st, "/v1/chat/completions", warm, 600).read()
         body = json.dumps({"model": st.get("alias") or "", "messages": [{"role": "user", "content": "Write a short paragraph about the sea, the waves and the wind."}],
                            "max_tokens": n_predict, "temperature": 0.2, **({} if st.get("engine") == "lmdeploy" else {"reasoning_effort": "none"})}).encode()
-        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
         t0 = time.time()
-        with urllib.request.urlopen(req, timeout=300) as r:
+        with _ask(st, "/v1/chat/completions", body, 300) as r:
             d = json.loads(r.read().decode())
         dt = max(time.time() - t0, 1e-3)
         n = int((d.get("usage") or {}).get("completion_tokens") or 0)
@@ -417,8 +470,7 @@ def speed_test(st, n_predict=64):
         return {"tok_s": n / dt, "latency_ms": 0.0}
     body = json.dumps({"prompt": "Write a short paragraph about the sea, the waves and the wind.", "n_predict": n_predict,
                        "temperature": 0.2, "ignore_eos": True}).encode()
-    req = urllib.request.Request(st["url"] + "/completion", data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=300) as r:
+    with _ask(st, "/completion", body, 300) as r:
         d = json.loads(r.read().decode())
     t = d.get("timings") or {}
     tok_s = float(t.get("predicted_per_second") or 0)

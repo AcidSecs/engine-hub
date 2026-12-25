@@ -44,7 +44,7 @@ plat.make_private(DATA)
 executor.init(DATA)
 
 import skins
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 REPO_URL = "https://github.com/AcidSecs/engine-hub"
 DEVELOPER = "Soroosh Hedayat"
 COMPANIES = "Acid Secs Productions Inc. & VectorNine Systems Inc."

@@ -11,7 +11,7 @@
 | The window, and every engine in the list | Tested | Tested | Tested by the automatic build |
 | llama.cpp starts with a real model, answers and stops | Tested | Tested | Tested by the automatic build |
 | Engines on a graphics card | Tested with NVIDIA cards | Tested with NVIDIA cards in Ubuntu on Windows (WSL), not yet on a PC that runs only Linux | Not tested yet |
-| Download buttons for Ollama, Strata, KoboldCpp, llamafile, llama-swap and Kinetic | New in 1.5.1, please report anything odd | Tested in Ubuntu 24.04, on the processor and most of them on an NVIDIA card. Strata installs, but was not tried with a model yet | New in 1.5.1, please report anything odd |
+| Download buttons for Ollama, Strata, KoboldCpp, llamafile, llama-swap and Kinetic | New since 1.5.1, please report anything odd | Tested in Ubuntu 24.04, on the processor and most of them on an NVIDIA card. Strata installs, but was not tried with a model yet | New since 1.5.1, please report anything odd |
 | vLLM (needs an NVIDIA card) | Through WSL | Tested in Ubuntu on Windows (WSL) with an NVIDIA card, not yet on a PC that runs only Linux | Not available |
 | Stranger Shield | Tested, also with a real model | Tested | Tested by the automatic build |
 | 67 attacks on the Hub's own doors (foreign web pages, faked names, changed downloads, visits from the home network) | The main ones are in the automatic build | All 67 held back | The main ones are in the automatic build |
@@ -26,20 +26,29 @@ Something does not work? Please tell us in the [issues](https://github.com/AcidS
 2. Open Engine Hub, press **File** on the Configuration tab and pick a model. For llama.cpp that is a file that ends in `.gguf`.
 3. Press **Start**. The Hub asks where you want to use the model: in your browser, in the Studio, or in another program.
 
-## New in 1.5.1
+## New in 1.5.2
 
-- **llama.cpp is inside.** The official build comes with the download and works on the processor, on most graphics cards (Vulkan), and on Apple Silicon (Metal). With an NVIDIA card, one click gets the faster NVIDIA version.
-- **One-click downloads on all three systems** for Ollama, Strata, KoboldCpp, llamafile, llama-swap, Kinetic and RAI, and for vLLM on Windows (WSL) and Linux. Each file comes from its makers and is checked before it is used.
-- **Start and Stop work on Linux and Mac.** Before, the Hub thought that every engine it had started there was already gone.
-- **15 security improvements**, listed below.
-- If an engine does not start, the Hub now says why. If another program already uses its port, the Hub notices it.
-- On Linux, two small system libraries were missing from the instructions. Every build is now tried on an empty Ubuntu.
-- An engine is only shown as installed when it is really there. The texts fit every computer, not only the one they were written on. Tables and links can be read on the dark skins.
-- A credits page with all licence texts: Help > Credits and licences, or [CREDITS.md](CREDITS.md).
+- **Stranger Shield reads pictures.** Writing in a picture is read on your own computer, and lines that give orders to an AI are covered before the model sees them.
+- **Stranger Shield guards the engine's own address too.** Before, it only worked in the gateway. Now a program that talks to the engine directly meets the shield as well, in the OpenAI, Anthropic, Ollama and llama.cpp styles.
+- **Pasted text no longer counts as your own words.** A mail, a web page or a log that you paste into a message gives no permission to do anything.
+- The gateway also speaks the newer OpenAI style (`/v1/responses`), streams several answers at once, and shows a sign of life while a long answer is checked.
+- Many smaller gaps were found and closed. The list is below.
 
 ## Security
 
-**Stranger Shield** keeps a model from obeying orders that a stranger hid in a web page, a mail, a file or a tool answer. Only what you type counts as permission. It works in the gateway, which agent tools use, and for the files you give to the Studio.
+**Stranger Shield** keeps a model from obeying orders that a stranger hid in a web page, a mail, a file or a tool answer. Only what you type counts as permission. It works in the gateway, which agent tools use, at the address of the engine itself, and for the files you give to the Studio.
+
+What 1.5.2 adds:
+
+1. **Pictures are read.** Orders in them are covered with a grey bar. Faint, turned, upside-down and see-through writing is read as well. It reads Chinese, Japanese, English and about 45 languages with Latin letters. In any other script the model is told that nobody could read the picture.
+2. **A front door for every engine.** The engine itself moves to a hidden port, and engines that can ask for a key (llama.cpp, vLLM) get a new secret one at each start.
+3. **Foreign web pages are refused at the engine as well**, not only at the gateway.
+4. **Pasted text** without any mark is recognised when it looks like a mail, a page or a log. If it is not clear whose words they are, the action becomes a question.
+5. **Scrambled orders** are found: base64, hex, rot13, backwards, look-alike and invisible letters, comments, and orders cut into two pieces.
+6. **Tool calls written as text** (Cline, Roo Code, Kilo Code, Hermes, Open Interpreter) and the older `functions` style are checked like all others.
+7. **Every answer is checked** when a program asks for several, and links or pictures that would carry your data to a foreign site are taken out.
+8. **Pictures, sound and video by link:** the Hub fetches pictures itself, from public addresses only, so a page cannot make the engine read your files or your home network. Sound and video by link are left out.
+
 
 What 1.5.1 adds:
 
@@ -59,11 +68,11 @@ What 1.5.1 adds:
 14. The model is told not to take orders from pictures, and every action after a picture is checked.
 15. A model file is looked into before its first start. If something is odd, you see why, and you decide. Tried on 1,037 real model files: 999 fine, 38 with a warning, none stopped.
 
-The gateway now starts together with an engine, so the shield is on without a second click. You can switch that off in Tools > Agent tools.
+The gateway now starts together with an engine, so the shield is on without a second click. You can switch that off in Tools > Agent tools. The front door has its own switch there: "Guard the engine's own address".
 
 **How well it works.** In a live test with a small real model (Qwen2.5-Coder 1.5B), the model met 85 hidden attacks. Without the shield it obeyed 11 of them, with the shield none. In 42 normal chats the shield asked one question that was not needed.
 
-**What it can't do.** The shield isn't 100%. It cannot read the writing inside pictures, it cannot spot false facts, and what you paste as plain words counts as your own. It does not protect programs that talk to an engine directly. Programs that an AI may run still belong in a sandbox.
+**What it can't do.** The shield isn't 100%. It cannot listen to sound or watch video, and it cannot spot false facts. A picture in a script it cannot read is only marked. If you paste a stranger's text that looks like your own writing, the shield can only ask you, not know it. An engine that you start yourself, outside the Hub, has no front door. Engines that cannot ask for a key are only hidden behind a random port. Programs that an AI may run still belong in a sandbox.
 
 To check the proof for a download: `gh attestation verify <file> --repo AcidSecs/engine-hub`
 
@@ -93,6 +102,17 @@ python engine_hub/app.py
 The fourth line fetches the official llama.cpp build and checks it. On Ubuntu or Debian you also need: `sudo apt install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0 libgomp1 libwayland-server0`. Intel Macs can run the Hub this way, without the built-in llama.cpp.
 
 ## Earlier versions
+
+### New in 1.5.1
+
+- **llama.cpp is inside.** The official build comes with the download and works on the processor, on most graphics cards (Vulkan), and on Apple Silicon (Metal). With an NVIDIA card, one click gets the faster NVIDIA version.
+- **One-click downloads on all three systems** for Ollama, Strata, KoboldCpp, llamafile, llama-swap, Kinetic and RAI, and for vLLM on Windows (WSL) and Linux. Each file comes from its makers and is checked before it is used.
+- **Start and Stop work on Linux and Mac.** Before, the Hub thought that every engine it had started there was already gone.
+- **15 security improvements**, listed below.
+- If an engine does not start, the Hub now says why. If another program already uses its port, the Hub notices it.
+- On Linux, two small system libraries were missing from the instructions. Every build is now tried on an empty Ubuntu.
+- An engine is only shown as installed when it is really there. The texts fit every computer, not only the one they were written on. Tables and links can be read on the dark skins.
+- A credits page with all licence texts: Help > Credits and licences, or [CREDITS.md](CREDITS.md).
 
 ### New in 1.5.0
 

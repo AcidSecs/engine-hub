@@ -76,11 +76,14 @@ class AgentToolsDialog(QDialog):
         _tip(self.test_btn, "Runs about nine quick checks on the running engine and model: answers, streaming, tool calls, a long prompt and the Anthropic style. One test covers every tool in the list.")
         self.sh_box = QCheckBox("Stranger Shield"); self.sh_box.setChecked(bool(S.get("stranger_shield", True)))
         gateway.set_shield(self.sh_box.isChecked()); self.sh_box.toggled.connect(self.set_shield)
-        _tip(self.sh_box, "Keeps any model from obeying orders that a stranger hid in a web page, a mail or a tool answer. When the model wants to send, delete, save or run something you did not ask for, you get a question in the chat. Answer yes to allow exactly that. Works for every engine that is used through the gateway.")
+        _tip(self.sh_box, "Keeps any model from obeying orders that a stranger hid in a web page, a mail or a tool answer. When the model wants to send, delete, save or run something you did not ask for, you get a question in the chat. Answer yes to allow exactly that. It works in the gateway and at the engine's own address.")
+        self.door_box = QCheckBox("Guard the engine's own address"); self.door_box.setChecked(bool(S.get("front_door", True)))
+        self.door_box.toggled.connect(self.set_door)
+        _tip(self.door_box, "Some programs talk to the engine directly and not to the gateway. With this on, the shield answers at the engine's address and the engine itself sits behind it, on a hidden port. Turn it off only if a program does not get along with it. It counts from the next start of an engine.")
         self.auto_box = QCheckBox("Start the gateway with every engine"); self.auto_box.setChecked(bool(S.get("gateway_auto", True)))
         self.auto_box.toggled.connect(lambda on: (S.__setitem__("gateway_auto", bool(on)), save_settings(S)))
-        _tip(self.auto_box, "The shield only works while the gateway runs. With this on, it comes up by itself when you start an engine in the Hub.")
-        row.addWidget(self.gw_btn); row.addWidget(self.test_btn); row.addWidget(self.sh_box); row.addWidget(self.auto_box); row.addStretch()
+        _tip(self.auto_box, "The gateway is the address for agent tools. With this on, it comes up by itself when you start an engine in the Hub.")
+        row.addWidget(self.gw_btn); row.addWidget(self.test_btn); row.addWidget(self.sh_box); row.addWidget(self.door_box); row.addWidget(self.auto_box); row.addStretch()
         self.prog = QLabel(""); row.addWidget(self.prog)
         self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
         self.tabs.currentChanged.connect(lambda _i: QTimer.singleShot(0, self.table.resizeRowsToContents) if hasattr(self, "table") else None)
@@ -139,6 +142,10 @@ class AgentToolsDialog(QDialog):
 
     def set_shield(self, on):
         S["stranger_shield"] = bool(on); gateway.set_shield(on); save_settings(S); self.refresh_state()
+
+    def set_door(self, on):
+        S["front_door"] = bool(on); save_settings(S)
+        self.prog.setText("Counts from the next start of an engine.")
 
     def toggle_gateway(self):
         gateway.stop() if gateway.running() else gateway.start(); self.refresh_state()

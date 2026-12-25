@@ -64,7 +64,7 @@ if ok:
     check("a page in a closed-off frame is refused", ask(p, "/v1/chat/completions", "POST", chat, Content_Type=J, Origin="null")[0] == 403)
     check("a foreign name that points here is refused (DNS rebinding)", ask(p, Host="evil.example:%d" % p)[0] == 403)
     check("a form that hides its kind is refused", ask(p, "/v1/chat/completions", "POST", chat, Content_Type="text/plain")[0] == 403)
-    check("the refusals are in the security log", sum(x["kind"] == "refused" for x in security_log.read()) == 4, security_log.read())
+    check("the refusals are in the security log", sum(x["kind"] == "refused" and x["what"].startswith("Gateway") for x in security_log.read()) == 4, security_log.read())
     # ---- a start that fails says why
     log = os.path.join(plat.data_dir(), "logs", "vllm_server.log"); os.makedirs(os.path.dirname(log), exist_ok=True)
     with open(log, "w") as f: f.write("old: CUDA out of memory\n"); at = f.tell(); f.write("x/llama-server: error while loading shared libraries: libgomp.so.1: cannot open shared object file\n")

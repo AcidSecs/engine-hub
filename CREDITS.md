@@ -16,6 +16,10 @@ The full licence texts are in the `licenses` folder, in this repository and in e
 | [PyInstaller](https://pyinstaller.org) | The PyInstaller team | GPL 2 with an exception for the programs it packs | Packs the Hub into one folder |
 | [three.js](https://threejs.org) | The three.js authors | MIT | The 3D view in the Studio |
 | [Fira Sans](https://github.com/mozilla/Fira) | Mozilla, Carrois, Edenspiekermann | SIL Open Font License | The letters |
+| [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR) | The PaddleOCR authors (PaddlePaddle), converted by [RapidOCR](https://github.com/RapidAI/RapidOCR) | Apache 2.0 | The two small models that read the writing in pictures for Stranger Shield |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Microsoft and contributors | MIT | Runs these two models on your processor |
+| [NumPy](https://github.com/numpy/numpy) | The NumPy developers | BSD | Arithmetic for the pictures |
+| [Pillow](https://github.com/python-pillow/Pillow) | Jeffrey A. Clark and contributors, Secret Labs, Fredrik Lundh | MIT-CMU | Opens and saves pictures |
 | [zstandard](https://github.com/indygreg/python-zstandard) | Gregory Szorc | BSD | Unpacks downloads on Linux |
 | [pywin32](https://github.com/mhammond/pywin32) | Mark Hammond and others | PSF licence | The taskbar button on Windows |
 

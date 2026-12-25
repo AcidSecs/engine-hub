@@ -74,6 +74,8 @@ class GpuWhoWorker(QThread):
 class RunWorker(QThread):
     """Starts an engine and waits for it, or runs the speed test."""
     done = Signal(object)
+    say = Signal(str)
+    begun = Signal()
 
     def __init__(self, job, eid, cfg, hw, port, st=None):
         super().__init__(); self.job, self.eid, self.cfg, self.hw, self.port, self.st = job, eid, cfg, hw, port, st
@@ -82,7 +84,8 @@ class RunWorker(QThread):
         try:
             if self.job == "start":
                 st = launcher.start(self.eid, self.cfg, self.hw, self.port)
-                ok = launcher.wait_ready(st, 180)
+                self.begun.emit()
+                ok = launcher.wait_ready(st, 1200 if st.get("service") else 300, longest=3 * 3600, say=self.say.emit)
                 self.done.emit({"job": "start", "ok": ok, "st": st})
             else:
                 r = launcher.speed_test(self.st)
@@ -1356,7 +1359,17 @@ class Hub(QMainWindow):
         front_door.write_switch(launcher.DATA, S.get("stranger_shield", True))
         self.status.setText(f"Starting {e['name']}... this can take a minute while the model loads")
         self.run_btn.setEnabled(False)
-        self.runner = RunWorker("start", e["id"], cfg, self.hw, int(S.get("server_port", 8080))); self.runner.done.connect(self.on_run); self.runner.start()
+        self.runner = RunWorker("start", e["id"], cfg, self.hw, int(S.get("server_port", 8080))); self.runner.done.connect(self.on_run)
+        self.starting = e["name"]; self.stopped_by_me = False
+        self.runner.say.connect(self.on_start_says); self.runner.begun.connect(self.on_start_begun)
+        self.runner.start()
+
+    def on_start_says(self, line):
+        self.status.setText("Starting %s: %s" % (self.starting, line))
+
+    def on_start_begun(self):
+        """A long start can be stopped: Strata fetches its engine and prepares a model at the first start."""
+        self.run_btn.setEnabled(True); self.sync_run_button()
 
     def start_gateway(self):
         """The gateway, and Stranger Shield in it, comes up with the engine, so that agent tools are protected without a second click (switch: Agent tools window)."""
@@ -1495,6 +1508,7 @@ class Hub(QMainWindow):
         return "; ".join("%s already has %.1f GB in use" % (g["name"], g["used_gb"]) for g in busy)
 
     def stop_engine(self):
+        self.stopped_by_me = True
         if launcher.stop():
             self.status.setText("Engine stopped")
         else:
@@ -1517,6 +1531,8 @@ class Hub(QMainWindow):
                 QTimer.singleShot(200, lambda: self.run_test())
                 QTimer.singleShot(600, lambda: self.ask_where())
                 self.start_gateway()
+            elif getattr(self, "stopped_by_me", False) and not r.get("error"):
+                self.status.setText("Engine stopped"); self.sync_run_button()
             else:
                 why = r.get("error") or launcher.why_failed(r.get("st") or {})
                 launcher.stop(); self.sync_run_button()

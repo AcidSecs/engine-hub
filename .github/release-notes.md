@@ -8,6 +8,7 @@ This version closes the three limits that Stranger Shield had.
 - **It guards the engine's own address.** Programs that talk to an engine directly, not through the gateway, meet the shield as well. The engine itself sits behind it on a hidden port.
 - **Pasted text gives no permission.** A mail, a web page or a log that you paste into a message no longer counts as your own words.
 - Scrambled orders, tool calls written as text, the older `functions` style, the newer `/v1/responses` style and several answers at once are checked too. [The whole list](https://github.com/AcidSecs/engine-hub#security)
+- **Long starts work.** The Hub no longer gives up after three minutes. It shows what the engine is doing, and you can stop it. Strata needs this at its first start.
 - The download is bigger, because the part that reads pictures is inside.
 
 ## Download
@@ -25,8 +26,8 @@ On Ubuntu or Debian it needs these system libraries: `sudo apt install libegl1 l
 ## How well each system is tested
 
 - **All three systems:** before a version is published, GitHub's own computers build it, start its llama.cpp with a real small model, get an answer and stop it again.
-- **Windows** is also tested live with real models on NVIDIA cards.
-- **Linux** is also tested on an empty Ubuntu 24.04 and in Ubuntu on Windows (WSL) with an NVIDIA card, but not yet with a graphics card on a PC that runs only Linux.
+- **Windows** is also tested live with real models on NVIDIA cards, and with Ollama, RAI, KoboldCpp, llamafile, llama-swap and Kinetic.
+- **Linux** is also tested on an empty Ubuntu 24.04 and in Ubuntu on Windows (WSL) with an NVIDIA card, with llama.cpp, vLLM, Ollama, Strata, RAI, KoboldCpp, llamafile, llama-swap and Kinetic, but not yet with a graphics card on a PC that runs only Linux.
 - **macOS** has only been tested by the automatic build so far, so please report anything odd.
 
 ## Stranger Shield
@@ -63,7 +64,7 @@ A blocked action doesn't run. The chat shows "Stranger Shield held this back", w
 
 ### How well it works
 
-In a live test of the new shield through the gateway, a small model (Qwen2.5-Coder 1.5B) obeyed the stranger in **0 of 85** attacks with the shield and **11 of 85** without it. In 42 normal chats the shield asked one question that was not needed. All the tools in the test were pretend. This is one model and one set of attacks, so other models can do better or worse.
+In a live test, a small model (Qwen2.5-Coder 1.5B) obeyed the stranger in **0 of 85** attacks with the shield, both through the gateway and at the engine's own address, and in **11 of 85** without it. In 42 normal chats the shield asked one question that was not needed. Of 36 pictures with hidden orders, all but three were covered or marked as unreadable. All the tools in the test were pretend. This is one model and one set of attacks, so other models can do better or worse.
 
 ### What it can't do
 

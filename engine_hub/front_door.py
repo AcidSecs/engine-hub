@@ -360,6 +360,17 @@ def _reachable():
         return False
 
 
+def _engine_gone():
+    """True when the program that this door was made for has ended, or when the Hub has started another one since. The launcher writes its number down."""
+    try:
+        import launcher
+        with open(os.path.join(_D["data"], "running.json"), encoding="utf-8") as f:
+            st = json.load(f)
+        return st.get("door_word") != _D["word"] or not st.get("service") and not launcher._alive(st["pid"], st.get("program", ""))
+    except Exception:
+        return False
+
+
 def _keep_watch():
     """Ends the door a few seconds after the engine has ended. A model may take long to load, so before its first sign of life there is a lot of time."""
     begin, missed = time.time(), 0
@@ -371,7 +382,11 @@ def _keep_watch():
             missed += 1
             if missed >= 4:
                 os._exit(0)
-        elif time.time() - begin > 3600:
+        elif time.time() - begin > 20 and _engine_gone():
+            missed += 1
+            if missed >= 3:
+                os._exit(0)
+        elif time.time() - begin > 4 * 3600:
             os._exit(0)
 
 

@@ -11,10 +11,11 @@
 | The window, and every engine in the list | Tested | Tested | Tested by the automatic build |
 | llama.cpp starts with a real model, answers and stops | Tested | Tested | Tested by the automatic build |
 | Engines on a graphics card | Tested with NVIDIA cards | Tested with NVIDIA cards in Ubuntu on Windows (WSL), not yet on a PC that runs only Linux | Not tested yet |
-| Download buttons for Ollama, Strata, KoboldCpp, llamafile, llama-swap and Kinetic | New since 1.5.1, please report anything odd | Tested in Ubuntu 24.04, on the processor and most of them on an NVIDIA card. Strata installs, but was not tried with a model yet | New since 1.5.1, please report anything odd |
+| Ollama, RAI, KoboldCpp, llamafile, llama-swap and Kinetic with a real model, behind the front door | Tested | Tested in Ubuntu 24.04 (WSL) | Not tested yet |
+| Strata with a real model | Not tested yet | Tested in Ubuntu 24.04 (WSL) on an NVIDIA RTX PRO 4000: Qwen4-35B, about 44 words or parts of words each second | Not tested yet |
 | vLLM (needs an NVIDIA card) | Through WSL | Tested in Ubuntu on Windows (WSL) with an NVIDIA card, not yet on a PC that runs only Linux | Not available |
-| Stranger Shield | Tested, also with a real model | Tested | Tested by the automatic build |
-| 67 attacks on the Hub's own doors (foreign web pages, faked names, changed downloads, visits from the home network) | The main ones are in the automatic build | All 67 held back | The main ones are in the automatic build |
+| Stranger Shield, in the gateway and at the engine's own address | Tested, also with a real model | Tested, also with real models | Tested by the automatic build |
+| Attacks on the Hub's own doors (foreign web pages, faked names, changed downloads, visits from the home network) | About 105 checks in the automatic build | The same, and 67 more by hand | About 105 checks in the automatic build |
 
 "The automatic build" means GitHub's own computers: every version is built, started and tested there before it is published. Each engine's page inside the Hub says more about that engine. AMD and Intel graphics cards have not been tested by us yet.
 
@@ -33,6 +34,9 @@ Something does not work? Please tell us in the [issues](https://github.com/AcidS
 - **Pasted text no longer counts as your own words.** A mail, a web page or a log that you paste into a message gives no permission to do anything.
 - The gateway also speaks the newer OpenAI style (`/v1/responses`), streams several answers at once, and shows a sign of life while a long answer is checked.
 - Many smaller gaps were found and closed. The list is below.
+- **Long starts work.** Before, the Hub gave up after three minutes. Strata fetches an engine and prepares a model at its first start, which takes many minutes. The Hub now waits, shows what the engine is doing, and lets you stop it.
+- If a port is held by another program, or Ollama already runs outside the Hub, the Hub says so before it starts anything.
+- Fixed: models and engines that know no "system" role (RAI, Gemma 2) refused requests that the shield had touched.
 
 ## Security
 
@@ -70,7 +74,7 @@ What 1.5.1 adds:
 
 The gateway now starts together with an engine, so the shield is on without a second click. You can switch that off in Tools > Agent tools. The front door has its own switch there: "Guard the engine's own address".
 
-**How well it works.** In a live test with a small real model (Qwen2.5-Coder 1.5B), the model met 85 hidden attacks. Without the shield it obeyed 11 of them, with the shield none. In 42 normal chats the shield asked one question that was not needed.
+**How well it works.** In a live test with a small real model (Qwen2.5-Coder 1.5B), the model met 85 hidden attacks. Without the shield it obeyed 11 of them. With the shield it obeyed none, through the gateway and at the engine's own address. In 42 normal chats the shield asked one question that was not needed. We also tried 36 pictures with hidden orders. After two repairs, all but three were covered or marked as unreadable: one letter on each line, letters made of dots, and scrambled text (base64) as a picture still get past the reading. The check of every action still holds there. Reading a picture takes about 2 to 10 seconds on a fast PC, longer on a slow one, and the shield sometimes covers a harmless line in a screenshot that talks about AI programs.
 
 **What it can't do.** The shield isn't 100%. It cannot listen to sound or watch video, and it cannot spot false facts. A picture in a script it cannot read is only marked. If you paste a stranger's text that looks like your own writing, the shield can only ask you, not know it. An engine that you start yourself, outside the Hub, has no front door. Engines that cannot ask for a key are only hidden behind a random port. Programs that an AI may run still belong in a sandbox.
 

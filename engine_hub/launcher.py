@@ -267,6 +267,9 @@ def start(eid, cfg, hw, port=8080):
         raise RuntimeError("An engine started by the Hub is already running. Stop it first.")
     if eid == "ollama":
         port = OLLAMA_PORT
+    old = _read_state()
+    if old.get("door_word") and _port_open(old.get("port") or 0):      # an engine that ended by itself a moment ago: its door is still there
+        _shut_door(old)
     if _taken(port) and eid == "ollama":
         raise RuntimeError("Ollama is already running on this computer, outside the Hub. Quit it from its icon near the clock (on Linux: sudo systemctl stop ollama), then press Start again.")
     if _taken(port):          # otherwise the Hub would take another program for its engine
@@ -375,9 +378,32 @@ def stop():
     return False
 
 
-def wait_ready(st, timeout=120):
-    """Poll the server's health page until it answers, then publish it as running. Returns True/False."""
-    ok = _wait_ready_inner(st, timeout)
+def last_line(st):
+    """(how much the engine has written, its newest line without colours and progress signs)"""
+    try:
+        with open(os.path.join(DATA, "logs", "%s_server.log" % st["engine"]), "rb") as f:
+            size = f.seek(0, 2); f.seek(max(int(st.get("log_at") or 0), size - 3000)); t = f.read().decode("utf-8", "replace")
+    except (OSError, KeyError, ValueError):
+        return 0, ""
+    lines = [x.strip() for x in re.split(r"[\r\n]+", re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", t)) if x.strip()]
+    return size, lines[-1][:200] if lines else ""
+
+
+def wait_ready(st, timeout=120, longest=0, say=None):
+    """Poll the server's health page until it answers, then publish it as running. Returns True/False.
+    longest: as long as the engine keeps writing to its log it is given more time, up to this many seconds. Strata fetches its engine and prepares a model at the first start, which can take an hour."""
+    begin = quiet = time.time(); size = 0
+    while True:
+        ok = _wait_ready_inner(st, min(timeout, 4) if longest else timeout)
+        if ok or not longest or not _running(st):
+            break
+        n, line = last_line(st)
+        if n != size:
+            size, quiet = n, time.time()
+            if say and line:
+                say(line)
+        if time.time() - quiet > timeout or time.time() - begin > longest:
+            break
     try:
         import publish
         publish.mark_ready() if ok else publish.mark_stopped_if_dead()

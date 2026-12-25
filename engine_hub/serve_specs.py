@@ -205,7 +205,7 @@ def _llama_swap(cfg, hw, port):
     model = need_model(cfg, (".gguf",), "a .gguf file")
     alias = os.path.splitext(os.path.basename(model))[0]
     cmd = f'"{server}" -m "{model}" --port ${{PORT}} -c {ctx_tokens(cfg)} -ngl {layers(cfg)}'
-    conf = "models:\n  \"%s\":\n    cmd: '%s'\n    ttl: 0\n" % (alias.replace('"', ""), cmd.replace("'", "''"))
+    conf = "startPort: %d\nmodels:\n  \"%s\":\n    cmd: '%s'\n    ttl: 0\n" % (launcher._free_port(), alias.replace('"', ""), cmd.replace("'", "''"))
     os.makedirs(launcher.DATA, exist_ok=True)
     cpath = os.path.join(launcher.DATA, "llama_swap_config.yaml")
     with open(cpath, "w", encoding="utf-8") as f:

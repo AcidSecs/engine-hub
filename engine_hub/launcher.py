@@ -8,7 +8,7 @@ import os, re, json, time, subprocess, urllib.request, urllib.error, threading, 
 from plat import NO_WINDOW
 import plat
 DATA = plat.data_dir()
-import serve_specs, ready_engines
+import serve_specs, ready_engines, new_model_engines
 LAUNCHABLE = {"llama_cpp", "basalt", "ollama"} | set(serve_specs.SPECS)
 OLLAMA_PORT = 11434
 DOOR = True      # engines run behind the front door (front_door.py), so that programs that talk to them directly are protected too. The Hub sets this from its settings
@@ -125,7 +125,7 @@ def _free_port():
 def _lock(eid, key, args):
     """(more arguments, more environment) that make this engine ask for the key. The key goes through the environment, not the command line, because every program can read command lines.
     An engine that knows no key is only hidden behind a random port."""
-    if eid in ("llama_cpp", "llamafile", "ik_llama_cpp"):
+    if eid in ("llama_cpp", "llamafile", "ik_llama_cpp", "bitnet_cpp", "llama_swap") or eid in new_model_engines.BY_ID:      # llama-swap hands it on to the llama.cpp that it starts
         return [], {"LLAMA_API_KEY": key}
     if eid == "vllm":      # in WSL: WSLENV hands the variable over
         old = os.environ.get("WSLENV", "")

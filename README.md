@@ -12,7 +12,7 @@
 | llama.cpp starts with a real model, answers and stops | Tested | Tested | Tested by the automatic build |
 | Engines on a graphics card | Tested with NVIDIA cards | Tested with NVIDIA cards in Ubuntu on Windows (WSL), not yet on a PC that runs only Linux | Not tested yet |
 | Download buttons for Ollama, Strata, KoboldCpp, llamafile, llama-swap and Kinetic | New in 1.5.1, please report anything odd | Tested in Ubuntu 24.04, on the processor and most of them on an NVIDIA card. Strata installs, but was not tried with a model yet | New in 1.5.1, please report anything odd |
-| vLLM (needs an NVIDIA card) | Through WSL | Installed. Not started from the Hub on a PC that runs only Linux yet | Not available |
+| vLLM (needs an NVIDIA card) | Through WSL | Tested in Ubuntu on Windows (WSL) with an NVIDIA card, not yet on a PC that runs only Linux | Not available |
 | Stranger Shield | Tested, also with a real model | Tested | Tested by the automatic build |
 | 67 attacks on the Hub's own doors (foreign web pages, faked names, changed downloads, visits from the home network) | The main ones are in the automatic build | All 67 held back | The main ones are in the automatic build |
 

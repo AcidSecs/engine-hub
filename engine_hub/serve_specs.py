@@ -430,7 +430,7 @@ def mark_installed(eid, note=""):
 
 
 WSL_TABLE = {
-    "vllm": dict(pretty="vLLM", venv=WSL_HOME + "/vllm/venv", old_venv="~/wsl_vllm_env", env={"VLLM_USE_V2_MODEL_RUNNER": "0", "VLLM_WSL2_ENABLE_PIN_MEMORY": "1"}, what="a Hugging Face model folder", ready=["/health", "/v1/models"],
+    "vllm": dict(pretty="vLLM", venv=WSL_HOME + "/vllm/venv", old_venv="~/wsl_vllm_env", env={"VLLM_WSL2_ENABLE_PIN_MEMORY": "1"}, old_env="VLLM_USE_V2_MODEL_RUNNER=0", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
                  cmd="vllm serve {model} --host 0.0.0.0 --port {port} --max-model-len {ctx} --gpu-memory-utilization 0.3 --served-model-name {alias} --enforce-eager"),
     "sglang": dict(pretty="SGLang", venv=WSL_HOME + "/sglang/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
                    cmd="python -m sglang.launch_server --model-path {model} --host 0.0.0.0 --port {port} --context-length {ctx} --served-model-name {alias} --mem-fraction-static 0.5"),
@@ -499,7 +499,8 @@ def _wsl_spec(eid):
         venv = t["venv"]
         if t.get("old_venv"):      # set up by hand before the Hub could install it
             venv = "$([ -x %s/bin/python ] && echo %s || echo %s)" % (t["venv"], t["venv"], t["old_venv"])
-        script = pre + "V=%s; source $V/bin/activate; cd ~; exec %s" % (venv, cmd)
+        old = "[ $V = %s ] && export %s; " % (t["old_venv"], t["old_env"]) if t.get("old_env") else ""      # newer versions stop when they see this setting
+        script = pre + "V=%s; %ssource $V/bin/activate; cd ~; exec %s" % (venv, old, cmd)
         if not plat.IS_WIN:      # the whole group of programs is ended by plat.kill_tree, so nothing else on the PC can be hit
             return {"args": ["/bin/bash", "-lc", script], "cwd": None, "ready": t["ready"], "alias": alias}
         stop = [*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", "pkill -f -- '--port %d( |$)'; true" % port]

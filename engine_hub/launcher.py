@@ -214,7 +214,7 @@ def start(eid, cfg, hw, port=8080):
     if spec:
         cwd = spec.get("cwd") or cwd
         env = dict(os.environ, **(spec.get("env") or {}))
-    if spec.get("service") and _port_open(port):
+    if _port_open(port):          # otherwise the Hub would take another program for its engine
         raise RuntimeError("Something is already using port %d. Stop it first, or choose another port in Settings." % int(port))
     p = _PROC["p"] = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=cwd, env=env, **plat.popen_new_group_kwargs())
     st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time(), "log_at": log_at,

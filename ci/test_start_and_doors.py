@@ -82,6 +82,16 @@ t = time.time()
 check("it stops, and its port is free again", launcher.stop() and not launcher.status()["running"] and not launcher._port_open(8123))
 print("      stopped in %.1f seconds" % (time.time() - t))
 
+import socket
+with socket.socket() as other:
+    other.bind(("127.0.0.1", 0)); other.listen(1); port = other.getsockname()[1]
+    try:
+        launcher.start("llama_cpp", cfg, {}, port); said = "it started"
+    except RuntimeError as e:
+        said = str(e)
+    check("another program on the port is not taken for the engine", "already using port" in said, said)
+launcher.stop()
+
 # ---- 4. small rules
 for o, good in (("", 1), ("http://localhost:3000", 1), ("http://127.0.0.1", 1), ("http://[::1]:80", 1), ("app://obsidian.md", 1), ("https://127.0.0.1.evil.example", 0), ("http://evil.example", 0), ("null", 0), ("http://localhost.evil.example", 0)):
     check("origin %r is %s" % (o, "fine" if good else "foreign"), local_door.local_origin(o) == bool(good))

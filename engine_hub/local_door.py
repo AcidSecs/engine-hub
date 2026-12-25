@@ -27,7 +27,24 @@ def local_origin(origin):
     return bool(m) and (m.group(1).lower() not in ("http", "https") or local_name(m.group(2)))
 
 
+def drain(handler):
+    """Reads a small request to its end before it is refused. Otherwise Windows cuts the connection and the other side never sees the reason."""
+    n = handler.headers.get("Content-Length") or ""
+    if handler.command == "POST" and n.isdigit() and int(n) <= 1_000_000:
+        try:
+            handler.rfile.read(int(n))
+        except OSError:
+            pass
+
+
 def refused(handler, body=True):
+    why = _refused(handler, body)
+    if why:
+        drain(handler)
+    return why
+
+
+def _refused(handler, body):
     h = handler.headers
     if len(h.get_all("Host") or []) != 1 or not local_name(h.get("Host")):
         return "This address only answers programs on this computer."

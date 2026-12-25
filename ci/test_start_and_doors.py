@@ -110,6 +110,22 @@ check("secrets are blacked out in the log", "hunter2" not in json.dumps(security
 import core
 check("Strata is only installed when it is there", core.engine_state(core.BY_ID["strata"]) == ("installed" if ready_engines.is_here("strata") else "not downloaded yet"))
 check("the three best-known engines have a button or are there", all(core.engine_state(core.BY_ID[e]) == "installed" or __import__("installer").can_install(e) for e in ("llama_cpp", "ollama") + (() if plat.IS_MAC else ("vllm",))))
+import moe, optimizer
+sizes = {"vram_total": 38, "gpus": [{"total_gb": 24}]}
+limit = moe.context_limit(model)
+check("the context is never longer than the model was made for", limit >= 1024 and optimizer.auto_values({"path": model, "size_gb": 0.1}, sizes)["ctx"] <= limit // 1024, limit)
+import studio, urllib.error
+from urllib.parse import urlsplit
+seen = []
+for i in range(20):
+    try:
+        urllib.request.urlopen(urllib.request.Request("http://" + urlsplit(studio.url()).netloc + "/api/chat", b'{"messages": ["' + b"x" * 50000 + b'"]}', {"Content-Type": "application/json"}), timeout=10)
+        seen.append("let in")
+    except urllib.error.HTTPError as e:
+        seen.append(e.code)
+    except OSError as e:
+        seen.append(type(e).__name__)
+check("the Studio says why it refuses a request without its token, 20 of 20 times", seen == [403] * 20, seen)
 import safety_windows
 check("credits and licences are there", safety_windows.text_file("CREDITS.md") and all(safety_windows.text_file("licenses/%s.txt" % n) for n in ("llama.cpp", "ollama", "vllm", "strata", "LGPL-3.0", "Python")))
 print("all fine" if not bad else "%d wrong: %s" % (len(bad), "; ".join(bad)))

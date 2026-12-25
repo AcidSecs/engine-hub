@@ -205,7 +205,7 @@ check("a video by address is left out, a recording stays with a note", "192.168"
 
 PICKY[0] = True
 s, h, t, g = ask("/v1/chat/completions", {"messages": hist}, answer=said({"content": "Soup."})); check("a model that refuses the system role gets the request again without it", s == 200 and "Soup." in t and "system" not in [m["role"] for m in json.loads(GOT[-1]["raw"])["messages"]] and bad_word not in str(GOT), (s, t))
-s, h, t, g = ask("/v1/chat/completions", {"messages": hist, "stream": True}, raw=live); check("the same while streaming", s == 200 and "lo" in t, (s, t))
+s, h, t, g = ask("/v1/chat/completions", {"messages": [{"role": "system", "content": "Be kind."}, {"role": "user", "content": "Hi"}], "stream": True}, raw=live); check("the same while streaming", s == 200 and "lo" in t, (s, t))
 PICKY[0] = False
 
 # ---- 5. the door itself

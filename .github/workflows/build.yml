@@ -45,6 +45,8 @@ jobs:
         run: python ci/test_agent_tools.py
       - name: Test Stranger Shield
         run: python ci/test_shield.py
+      - name: Test Stranger Shield, second set
+        run: python ci/test_shield_more.py
       - name: Test the engines for new models
         run: python ci/test_new_engines.py
       - name: Package

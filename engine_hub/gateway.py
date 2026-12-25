@@ -42,6 +42,8 @@ def _guarded(body, up):
         q = {"model": body.get("model"), "messages": messages, "temperature": 0, "max_tokens": 1500, "stream": False}
         with _open(up["base"], "/chat/completions", q, up["key"], timeout=300) as r:
             return ((json.loads(r.read().decode()).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    if body.get("tools"):
+        body["tools"] = _shield["made"].tools(body["tools"])
     body["messages"], guard = _shield["made"].before(body.get("messages") or [], ask)
     return guard
 

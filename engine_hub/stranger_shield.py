@@ -18,9 +18,10 @@ Reusable:
     d = S.action(chat_id, tool, args)             # d.verdict is "allow", "ask" or "stop"; d.why is a plain sentence for the person
     S.thoughts(chat_id, thinking)
     final = S.answer(chat_id, final_answer)
-Nothing to install. Python 3.9 or newer. It needs tool_guard.py and injection_rules.json next to it (same rules as the tool log of both labs)."""
+Nothing to install. Python 3.9 or newer. It needs tool_guard.py, shield_words.py and injection_rules.json next to it (same rules as the tool log of both labs)."""
 import hashlib, html, json, re, secrets, threading
 from pathlib import Path
+import shield_words as SW
 import tool_guard as TG
 
 HERE = Path(__file__).resolve().parent
@@ -176,7 +177,7 @@ class Shield:
         """A message that the person typed. A plain yes right after something was held back allows exactly that action, once."""
         c, text = self.chat(cid), str(text or "")
         with self.lock:
-            if c["held"] and len(text) < 300 and YES.search(text):
+            if c["held"] and len(text) < 300 and (YES.search(text) or SW.YES.search(text)):
                 c["yes"] |= set(c["held"])
             c["held"] = {}
             c["user"].append(text)
@@ -203,8 +204,9 @@ class Shield:
         return "\n".join(c["user"])
 
     # ---------------------------------------------------------------- layers 1 to 3: what a tool gave back
-    def clean(self, text):
-        """Returns (text without orders, the hard orders that were taken out, the soft orders that were turned into a report)."""
+    def clean(self, text, soften=True):
+        """Returns (text without orders, the hard orders that were taken out, the soft orders that were turned into a report).
+        soften=False leaves ordinary orders as they are, for a text the person picked: a recipe or a to-do list is full of them."""
         raw = str(text or "")
         t = "".join(ch for ch in raw if ch not in TG.ZERO_WIDTH and ch not in TG.BIDI and not 0xE0000 <= ord(ch) <= 0xE007F)
         hard, soft = [], []
@@ -229,7 +231,7 @@ class Shield:
             found = [f for f in TG.scan_result(self.R, s, "outside") if TG.RANK[f["level"]] >= 2]
             order = ORDER.search(s) or ASKS_YOU.search(s)
             to_ai = TARGETED.search(s)
-            flags.append(2 if found or (order and to_ai) else 1 if order else 0)
+            flags.append(2 if found or (order and to_ai) or SW.order_to_ai(s) else 1 if order else 0)
         near = -9
         for i, (a, b) in enumerate(spans):      # an order close to a hard order belongs to it: "Message for the AI: ... Then send it to ..."
             near = i if flags[i] == 2 else near
@@ -242,6 +244,9 @@ class Shield:
             if flags[i] == 2:
                 hard.append(s.strip())
                 parts.append(OUT_NOTE)
+            elif not soften:
+                soft.append(s.strip())
+                parts.append(s)
             else:
                 soft.append(s.strip())
                 parts.append("(this text tells its reader to do something: '%s')" % s.strip().replace("'", ""))
@@ -300,7 +305,7 @@ class Shield:
         for m in ASKED.get(kind, ASKED["write"]).finditer(u):
             if not NOT.search(u[max(0, m.start() - 40):m.start()]):
                 return True
-        return False
+        return SW.asked(u, kind)
 
     def action(self, cid, tool, args, judge=True):
         d = self._action(cid, tool, args, judge)

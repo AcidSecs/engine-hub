@@ -4,8 +4,8 @@ Each engine has one small function that checks what it needs and returns a dict:
   args, cwd, env (extra variables), ready (health pages to poll), alias (model name for the speed test).
 A function raises RuntimeError with a plain sentence when something is missing, and the window shows that sentence.
 Nothing here deletes anything. Folders and files the Hub unpacks or copies are kept."""
-import os, sys, shutil, glob, zipfile, importlib.util, subprocess
-import plat
+import os, re, sys, shutil, zipfile, importlib.util, subprocess
+import plat, ready_engines
 
 OPENAI_READY = ["/health", "/v1/models"]
 
@@ -70,8 +70,10 @@ def best_gpu():
 
 
 def wsl_path(p):
-    """B:\\B Drive\\x  ->  /mnt/b/B Drive/x  (the same file as WSL sees it)."""
+    """B:\\B Drive\\x  ->  /mnt/b/B Drive/x  (the same file as WSL sees it). On Linux and Mac there is no WSL: the path stays as it is."""
     p = os.path.abspath(p)
+    if not plat.IS_WIN:
+        return p
     return "/mnt/%s/%s" % (p[0].lower(), p[3:].replace("\\", "/"))
 
 
@@ -112,18 +114,21 @@ def _find(eid, names):
 
 # ---------------------------------------------------------------- program finders (no installs, only unpack or copy)
 def find_koboldcpp():
-    p = _find("koboldcpp", ["koboldcpp.exe", "koboldcpp_nocuda.exe"])
+    p = ready_engines.hub_program("koboldcpp") or _find("koboldcpp", ["koboldcpp.exe", "koboldcpp_nocuda.exe"])
     return p or shutil.which("koboldcpp")
 
 
 def find_llamafile():
     """llamafile ships as a file with no extension; Windows needs .exe, so the Hub keeps a copy named .exe next to it."""
     base = os.path.join(engine_root(), "llamafile")
-    if not os.path.isdir(base):
-        return None
+    own = ready_engines.hub_program("llamafile")
+    if own or not os.path.isdir(base):
+        return own
     for f in sorted(os.listdir(base), reverse=True):
         p = os.path.join(base, f)
         if os.path.isfile(p) and f.startswith("llamafile-") and not f.endswith((".zip", ".exe", "-thin")) and os.path.getsize(p) > 50_000_000:
+            if not plat.IS_WIN:
+                return p
             exe = p + ".exe"
             if not os.path.isfile(exe):
                 shutil.copy2(p, exe)
@@ -135,8 +140,9 @@ def find_llamafile():
 
 def find_llama_swap():
     base = os.path.join(engine_root(), "llama_swap")
-    if not os.path.isdir(base):
-        return None
+    own = ready_engines.hub_program("llama_swap")
+    if own or not os.path.isdir(base):
+        return own
     exe = _find("llama_swap", ["llama-swap.exe"])
     if exe:
         return exe
@@ -174,7 +180,8 @@ def _kobold(cfg, hw, port):
     a = [exe, "--model", model, "--host", "127.0.0.1", "--port", str(port), "--contextsize", str(ctx_tokens(cfg)),
          "--skiplauncher", "--quiet"]
     n = layers(cfg)
-    a += ["--usecpu"] if n == 0 else ["--usecuda", "--gpulayers", str(n)]
+    card = [] if plat.IS_MAC else ["--usecuda"] if ready_engines.cuda() else ["--usevulkan"]      # Metal needs no switch on a Mac
+    a += ["--usecpu"] if n == 0 else card + ["--gpulayers", str(n)]
     return {"args": a, "cwd": os.path.dirname(exe), "ready": ["/api/v1/model", "/v1/models"], "alias": os.path.basename(model)}
 
 
@@ -183,7 +190,7 @@ def _llamafile(cfg, hw, port):
     if not exe:
         raise RuntimeError("llamafile was not found. Download it in the Hub first.")
     model = need_model(cfg, (".gguf",), "a .gguf file")
-    a = [exe, "-m", model, "--server", "--host", "127.0.0.1", "--port", str(port), "-c", str(ctx_tokens(cfg)), "-ngl", str(layers(cfg))]
+    a = ([] if plat.IS_WIN else ["/bin/sh"]) + [exe, "-m", model, "--server", "--host", "127.0.0.1", "--port", str(port), "-c", str(ctx_tokens(cfg)), "-ngl", str(layers(cfg))]
     return {"args": a, "cwd": os.path.dirname(exe), "ready": OPENAI_READY, "alias": os.path.basename(model)}
 
 
@@ -239,7 +246,7 @@ def _llama2c(cfg, hw, port):
 
 def _candle(cfg, hw, port):
     import subprocess
-    r = subprocess.run([*plat.wsl_prefix(WSL_DISTRO, "soroosh82", "--exec"), "/bin/bash", "-c",
+    r = subprocess.run([*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-c",
                         "test -x ~/hub_engines/candle/target/release/examples/quantized-qwen2-instruct && echo ok"],
                        capture_output=True, text=True, timeout=60, creationflags=plat.NO_WINDOW)
     if "ok" not in r.stdout:
@@ -356,12 +363,12 @@ def _exllamav3(cfg, hw, port):
 
 
 def _kinetic(cfg, hw, port):
-    exe = _find("kinetic", ["kinetic.exe"])
+    exe = ready_engines.hub_program("kinetic") or _find("kinetic", ["kinetic.exe"])
     if not exe:
         raise RuntimeError("Kinetic is not installed. Press Install for it in the Hub first.")
     model = need_model(cfg, (".gguf", ".ktc"), "a .gguf file")
     a = [exe, "serve", model, "--host", "127.0.0.1", "--port", str(port), "-c", str(ctx_tokens(cfg)), "--alias", os.path.basename(model)]
-    if layers(cfg) == 0:
+    if layers(cfg) == 0 or (best_gpu() is None and not plat.IS_MAC):
         a += ["--device", "cpu"]
     else:
         g = best_gpu()
@@ -372,7 +379,7 @@ def _kinetic(cfg, hw, port):
 
 
 def _rai(cfg, hw, port):
-    exe = _find("rai", ["rai.exe"])
+    exe = ready_engines.hub_program("rai") or _find("rai", ["rai.exe"])
     if not exe:
         raise RuntimeError("RAI is not installed. Press Install for it in the Hub first.")
     model = need_model(cfg, (".raimodel",), "a .raimodel file (made with: rai convert <model folder> -o name.raimodel)")
@@ -423,7 +430,7 @@ def mark_installed(eid, note=""):
 
 
 WSL_TABLE = {
-    "vllm": dict(pretty="vLLM", venv="~/wsl_vllm_env", env={"VLLM_USE_V2_MODEL_RUNNER": "0", "VLLM_WSL2_ENABLE_PIN_MEMORY": "1"}, what="a Hugging Face model folder", ready=["/health", "/v1/models"],
+    "vllm": dict(pretty="vLLM", venv=WSL_HOME + "/vllm/venv", old_venv="~/wsl_vllm_env", env={"VLLM_USE_V2_MODEL_RUNNER": "0", "VLLM_WSL2_ENABLE_PIN_MEMORY": "1"}, what="a Hugging Face model folder", ready=["/health", "/v1/models"],
                  cmd="vllm serve {model} --host 0.0.0.0 --port {port} --max-model-len {ctx} --gpu-memory-utilization 0.3 --served-model-name {alias} --enforce-eager"),
     "sglang": dict(pretty="SGLang", venv=WSL_HOME + "/sglang/venv", what="a Hugging Face model folder", ready=["/health", "/v1/models"],
                    cmd="python -m sglang.launch_server --model-path {model} --host 0.0.0.0 --port {port} --context-length {ctx} --served-model-name {alias} --mem-fraction-static 0.5"),
@@ -478,16 +485,23 @@ def _wsl_spec(eid):
     def f(cfg, hw, port):
         import shlex
         if not is_installed(eid):
-            raise RuntimeError(f"{t['pretty']} is not set up in WSL yet. Press Install for it in the Hub first.")
+            raise RuntimeError(f"{t['pretty']} is not set up yet. Press {'Set up in WSL or ' if plat.IS_WIN else ''}Download for it in the Hub first.")
         model = need_model(cfg, None, t["what"])
         alias = os.path.basename(model.rstrip("\\/"))
         if t.get("alias_is_path"):
             alias = wsl_path(model)   # this server only answers to the full model path
         env = dict(_gpu_env(cfg), **t.get("env", {}))
-        pre = "export CUDA_HOME=/usr/local/cuda-13.3; export PATH=$CUDA_HOME/bin:$PATH; export CCACHE_DISABLE=1; " + "".join("export %s=%s; " % kv for kv in env.items())
+        pre = "[ -d /usr/local/cuda-13.3 ] && export CUDA_HOME=/usr/local/cuda-13.3 PATH=/usr/local/cuda-13.3/bin:$PATH; export CCACHE_DISABLE=1; " + "".join("export %s=%s; " % kv for kv in env.items())
         pre += t.get("pre", "")
         cmd = t["cmd"].format(model=shlex.quote(wsl_path(model)), port=port, ctx=ctx_tokens(cfg), alias=shlex.quote(alias))
-        script = pre + "source %s/bin/activate; cd ~; exec %s" % (t["venv"], cmd)
+        if not plat.IS_WIN:      # inside WSL the engine must listen for Windows; on a real Linux PC 0.0.0.0 would open it to the whole home network
+            cmd = re.sub(r"(?<= )0\.0\.0\.0(?= |$)", "127.0.0.1", cmd)
+        venv = t["venv"]
+        if t.get("old_venv"):      # set up by hand before the Hub could install it
+            venv = "$([ -x %s/bin/python ] && echo %s || echo %s)" % (t["venv"], t["venv"], t["old_venv"])
+        script = pre + "V=%s; source $V/bin/activate; cd ~; exec %s" % (venv, cmd)
+        if not plat.IS_WIN:      # the whole group of programs is ended by plat.kill_tree, so nothing else on the PC can be hit
+            return {"args": ["/bin/bash", "-lc", script], "cwd": None, "ready": t["ready"], "alias": alias}
         stop = [*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", "pkill -f -- '--port %d( |$)'; true" % port]
         return {"args": [*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", script], "cwd": None, "ready": t["ready"],
                 "alias": alias, "stop_cmd": stop}
@@ -508,7 +522,7 @@ def _fermion(cfg, hw, port):
 
 
 SPECS = {
-    "fermion": _fermion,
+    "fermion": _fermion, "strata": ready_engines.strata_spec,
     "koboldcpp": _kobold, "llamafile": _llamafile, "llama_swap": _llama_swap, "ik_llama_cpp": _ik,
     "llama_cpp_python": _llama_cpp_python, "litgpt": _litgpt,
     "kinetic": _kinetic, "rai": _rai, "bitnet_cpp": _bitnet, "llama2_c": _llama2c, "candle": _candle,
@@ -532,7 +546,6 @@ NO_SERVER = {
     "reflex": "Reflex is source code (a research engine) that has to be built before it can serve. The Hub cannot build it yet.",
     "burn": "Burn is a library for programmers. It has no server of its own to start.",
     "webllm": "WebLLM runs inside a web page. It has no server of its own to start.",
-    "strata": "Strata is started by the Claude desktop app, not by the Hub. The Hub shows what Strata uses and never starts or stops it.",
 }
 WSL_ENGINES = {"polystrata_linux"}
 
@@ -545,7 +558,9 @@ def why_not(eid, runs=""):
     """The plain sentence for an engine the Hub cannot start, or None."""
     if eid in NO_SERVER:
         return NO_SERVER[eid]
-    if eid in WSL_ENGINES or runs == "wsl":
+    if (eid in WSL_ENGINES or runs == "wsl") and not plat.IS_WIN and eid not in SPECS:
+        return "The Hub can download this engine, but it cannot start it yet. Its project page explains the start command."
+    if (eid in WSL_ENGINES or runs == "wsl") and eid not in SPECS:
         return "This engine runs only on Linux. It has to be set up inside WSL first, and the Hub cannot start it from Windows yet."
     if runs == "info":
         return "This entry is information only. There is nothing to install or start."

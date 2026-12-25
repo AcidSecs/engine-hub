@@ -1,0 +1,10 @@
+{
+  "about": "Official llama.cpp builds that ship inside Engine Hub, unchanged. ci/get_bundled_engines.py downloads them and refuses a file with another checksum. For a newer build, change release, names and checksums together.",
+  "llama_cpp": {
+    "repo": "ggml-org/llama.cpp",
+    "release": "b13710",
+    "windows": {"file": "llama-b13710-bin-win-vulkan-x64.zip", "sha256": "0fc304dd213c509effb10065311497023d1e708f69e0a7aee3a666812d4fd0e4"},
+    "linux": {"file": "llama-b13710-bin-ubuntu-vulkan-x64.tar.gz", "sha256": "1dd42dd0b69bb98b264485ddcdd2b4c800de9323a975dc24252cf1055b9cc411"},
+    "macos": {"file": "llama-b13710-bin-macos-arm64.tar.gz", "sha256": "b7230e12bf630c17c6a152aed77c5c9f9e2e154203013c0e54d5c1be7febb55d"}
+  }
+}

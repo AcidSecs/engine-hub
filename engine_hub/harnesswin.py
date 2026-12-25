@@ -2,7 +2,7 @@
 that are running now, and set it up. Logic is in harness_catalog.py, gateway.py and compat.py; this file only draws the window.
 Reusable: AgentToolsDialog(parent=None). Tooltips follow the Hub setting. Read aloud bar included."""
 import os, sys, json, html
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QListWidget, QListWidgetItem, QTextBrowser,
                                QPlainTextEdit, QTabWidget, QWidget, QTableWidget, QTableWidgetItem, QHeaderView, QApplication, QMessageBox, QSplitter, QCheckBox)
 import core as C
@@ -77,9 +77,13 @@ class AgentToolsDialog(QDialog):
         self.sh_box = QCheckBox("Stranger Shield"); self.sh_box.setChecked(bool(S.get("stranger_shield", True)))
         gateway.set_shield(self.sh_box.isChecked()); self.sh_box.toggled.connect(self.set_shield)
         _tip(self.sh_box, "Keeps any model from obeying orders that a stranger hid in a web page, a mail or a tool answer. When the model wants to send, delete, save or run something you did not ask for, you get a question in the chat. Answer yes to allow exactly that. Works for every engine that is used through the gateway.")
-        row.addWidget(self.gw_btn); row.addWidget(self.test_btn); row.addWidget(self.sh_box); row.addStretch()
+        self.auto_box = QCheckBox("Start the gateway with every engine"); self.auto_box.setChecked(bool(S.get("gateway_auto", True)))
+        self.auto_box.toggled.connect(lambda on: (S.__setitem__("gateway_auto", bool(on)), save_settings(S)))
+        _tip(self.auto_box, "The shield only works while the gateway runs. With this on, it comes up by itself when you start an engine in the Hub.")
+        row.addWidget(self.gw_btn); row.addWidget(self.test_btn); row.addWidget(self.sh_box); row.addWidget(self.auto_box); row.addStretch()
         self.prog = QLabel(""); row.addWidget(self.prog)
         self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
+        self.tabs.currentChanged.connect(lambda _i: QTimer.singleShot(0, self.table.resizeRowsToContents) if hasattr(self, "table") else None)
         # ---- tab 1: pick a tool
         pick = QWidget(); self.tabs.addTab(pick, "Pick a tool"); pl = QHBoxLayout(pick)
         left = QVBoxLayout(); pl.addLayout(left, 2)
@@ -156,6 +160,7 @@ class AgentToolsDialog(QDialog):
             for c, t in enumerate((it["name"], dict(HC.KINDS)[it["kind"]], "%s  %s" % (MARK[lab], WORDS[lab]), why)):
                 self.table.setItem(r, c, QTableWidgetItem(t))
         self.table.resizeColumnsToContents(); self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch); self.table.resizeRowsToContents()
+        QTimer.singleShot(0, self.table.resizeRowsToContents)      # again when the columns have their real width, or the rows are far too high
 
     def show_item(self, row):
         if row < 0 or row >= len(self.visible):

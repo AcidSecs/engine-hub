@@ -13,7 +13,7 @@ from core import S, save_settings, log, ENGINES, BY_ID, engine_state, section_te
     hw_icon, Switch, TitleLabel, ReadAloud, ReadAloudBar, app_icon, setup_logging, crash_hook
 import moe
 import gpuusers
-import installer
+import installer, ready_engines, safety_windows, security_log
 import publish, usewhere, clients
 import connections
 import look
@@ -146,6 +146,7 @@ class Hub(QMainWindow):
         QTimer.singleShot(2500, self.who_refresh)
         QTimer.singleShot(4000, self.guard_startup)
         QTimer.singleShot(6000, self.newest_engine_list)
+        security_log.connect()
         self.timer = QTimer(self); self.timer.timeout.connect(self.live_refresh); self.timer.start(15000)
         if not S.get("welcomed") and "--nowelcome" not in sys.argv:
             QTimer.singleShot(1500, self.welcome)
@@ -217,6 +218,7 @@ class Hub(QMainWindow):
         self.act(t, "Update all engines", self.update_all)
         self.m_guard = self.act(t, "Keep engines from starting with Windows (they start only here)", self.guard_toggled, checkable=True,
                                 checked=S.get("keep_engines_off_startup", True))
+        self.act(t, "Security log...", lambda: safety_windows.SecurityLogDialog(self).exec())
         t.addSeparator()
         self.act(t, "Open the engine folder", lambda: plat.open_path(C.ENGINE_ROOT) if os.path.isdir(C.ENGINE_ROOT) else None)
         self.act(t, "Open the log folder", lambda: plat.open_path(C.LOGS))
@@ -229,6 +231,7 @@ class Hub(QMainWindow):
         self.act(h, "Report a problem...", lambda: dialogs.open_mail("Engine Hub problem report", "What went wrong:\n\n" + dialogs.system_text(self.hw)))
         self.act(h, "Project page on GitHub", lambda: plat.open_path(C.REPO_URL))
         h.addSeparator()
+        self.act(h, "Credits and licences", lambda: safety_windows.CreditsDialog(self).exec())
         self.act(h, "About Engine Hub", self.about)
 
     # ------------------------------------------------------------------ building the window
@@ -375,6 +378,11 @@ class Hub(QMainWindow):
         r1.addWidget(self.studio_btn); r1.addSpacing(8); r1.addWidget(lab_l); r1.addWidget(self.lab_seg); r1.addStretch()
         r2.addWidget(cf_l); r2.addWidget(self.cf_seg); r2.addSpacing(8); r2.addWidget(self.conn_note, 1)
         col = QVBoxLayout(); col.setSpacing(8); col.addLayout(r1); col.addLayout(r2); r.addLayout(col, 1)
+        for w in (lab_l, self.lab_seg):      # only on a computer that has the program
+            w.setVisible(connections.lab_installed())
+        cs = connections.comfy_state()
+        for w in (cf_l, self.cf_seg, self.conn_note):
+            w.setVisible(bool(cs["comfy_installed"] or cs["auto_installed"]))
         self.conn_busy = False
         self.conn_sig = _ConnSig(); self.conn_sig.done.connect(self.on_conn_done)
         self.conn_timer = QTimer(self); self.conn_timer.timeout.connect(self.sync_connections); self.conn_timer.start(4000)
@@ -705,7 +713,7 @@ class Hub(QMainWindow):
         lay.addWidget(radio); lay.addWidget(name)
         if active and S.get("active_auto"):
             ap = QLabel("AUTO"); ap.setStyleSheet(f"color:{C.TEXT};background:{C.SEL};border-radius:8px;padding:1px 8px;font-size:11px;font-weight:700"); lay.addWidget(ap)
-        if e["id"] == S.get("recommended", "strata") and not info:
+        if e["id"] == S.get("recommended", "llama_cpp") and not info:
             rec = QLabel("★"); rec.setStyleSheet(f"color:{C.GREEN};font-size:16px"); rec.setToolTip("Recommended for your PC" if S.get("tooltips", True) else ""); lay.addWidget(rec)
         if launcher.can_launch(e["id"]) and launcher.status(e["id"]).get("running"):
             run = QLabel("● running"); run.setStyleSheet(f"color:{C.GREEN};font-size:12px"); lay.addWidget(run)
@@ -1249,10 +1257,10 @@ class Hub(QMainWindow):
     def sync_install_button(self):
         e = self.current()
         label, tip = self.action_for(e)
-        ok = label in ("Download", "Install", "Set up in WSL")
+        ok = label in ("Download", "Install", "Set up in WSL", "NVIDIA version")
         self.inst_btn.setVisible(ok)
         if ok:
-            self.inst_btn.setText({"Download": "\u2b07  Download", "Install": "\u2699  Install", "Set up in WSL": "\u25a3  Set up in WSL"}[label])
+            self.inst_btn.setText({"Download": "\u2b07  Download", "Install": "\u2699  Install", "Set up in WSL": "\u25a3  Set up in WSL", "NVIDIA version": "\u2b07  NVIDIA version"}[label])
             self.inst_btn.setToolTip(tip if S.get("tooltips", True) else "")
 
     def action_for(self, e):
@@ -1260,6 +1268,10 @@ class Hub(QMainWindow):
         if not e or not installer.can_install(e["id"]):
             return ("Update", "") if e and updater.can_update(e) and engine_state(e) in ("installed", "set up in WSL") else ("", "")
         st = engine_state(e)
+        if e["id"] == "llama_cpp" and ready_engines.nvidia_better():
+            return "NVIDIA version", "llama.cpp works already. This downloads the official build for NVIDIA cards, which is usually faster (about 700 MB). The one you have is kept."
+        if e["id"] == "strata" and st == "installed" and not ready_engines.strata_program():
+            return "Install", "The Strata on this PC belongs to the Claude desktop app. This installs one that the Hub can start, with Strata's own installer."
         if st == "not downloaded yet":
             return "Download", "Downloads this engine and sets it up for you (it can take several minutes). Nothing is deleted."
         if st == "downloaded":
@@ -1332,6 +1344,8 @@ class Hub(QMainWindow):
             launcher.build_command(e["id"], cfg, self.hw, int(S.get("server_port", 8080)))
         except Exception as ex:
             QMessageBox.information(self, "Start", str(ex)); return
+        if not self.model_is_fine(cfg.get("model", "")):
+            return
         warn = self.busy_card_warning(cfg)
         if warn and QMessageBox.question(self, "Busy graphics card", warn + ".\n\nSomething else is using memory on a card this model may use. "
                                          "The Hub will not stop it. Start anyway?") != QMessageBox.Yes:
@@ -1340,6 +1354,50 @@ class Hub(QMainWindow):
         self.status.setText(f"Starting {e['name']}... this can take a minute while the model loads")
         self.run_btn.setEnabled(False)
         self.runner = RunWorker("start", e["id"], cfg, self.hw, int(S.get("server_port", 8080))); self.runner.done.connect(self.on_run); self.runner.start()
+
+    def start_gateway(self):
+        """The gateway, and Stranger Shield in it, comes up with the engine, so that agent tools are protected without a second click (switch: Agent tools window)."""
+        if not S.get("gateway_auto", True):
+            return
+        try:
+            import gateway
+            gateway.set_shield(S.get("stranger_shield", True))
+            if not gateway.running():
+                gateway.start()
+            log.info("gateway on %s, shield %s", gateway.root_url(), gateway.shield_on())
+        except Exception:
+            log.exception("the gateway did not start")
+
+    def model_is_fine(self, path):
+        """Looks into a model file before its first start (model_file_check.py). A warning is a question: the person decides, and is asked once for each file."""
+        try:
+            import model_file_check
+        except ImportError:
+            return True
+        if not path or not os.path.exists(path):
+            return True
+        try:
+            st = os.stat(path); key = "%s|%d|%d" % (os.path.abspath(path), st.st_size, int(st.st_mtime))
+            seen = S.setdefault("models_checked", {})
+            if key in seen:
+                return True
+            self.status.setText("Looking into the model file first..."); QApplication.processEvents()
+            r = model_file_check.check(path)
+        except Exception:
+            log.exception("model check failed"); return True
+        why = " ".join(str(x) for x in r.get("why") or [])
+        if r.get("verdict") in ("careful", "stop"):
+            security_log.add("model_file", {"what": os.path.basename(path), "why": why})
+            stop = r["verdict"] == "stop"
+            box = QMessageBox(self); box.setIcon(QMessageBox.Critical if stop else QMessageBox.Warning); box.setWindowTitle("Check this model")
+            box.setText("This model file looks dangerous." if stop else "Please look at this first."); box.setInformativeText(why + "\n\nDid it come from a place you trust?")
+            yes = box.addButton("Open it anyway", QMessageBox.AcceptRole); no = box.addButton("Do not open it", QMessageBox.RejectRole); box.setDefaultButton(no); box.exec()
+            if box.clickedButton() is not yes:
+                self.status.setText("The model was not opened"); return False
+        while len(seen) > 300:
+            seen.pop(next(iter(seen)))
+        seen[key] = r.get("verdict", "ok"); save_settings(S)
+        return True
 
     # ------------------------------------------------------------------ updates and startup guard
     def _updatable(self):
@@ -1455,6 +1513,7 @@ class Hub(QMainWindow):
                 self.fill_list(); self.sync_run_button(); self.refresh_perf()
                 QTimer.singleShot(200, lambda: self.run_test())
                 QTimer.singleShot(600, lambda: self.ask_where())
+                self.start_gateway()
             else:
                 launcher.stop(); self.sync_run_button()
                 QMessageBox.warning(self, "Start", "The engine did not become ready. The log folder has its server log.\n\n" + (r.get("error") or ""))
@@ -1584,6 +1643,8 @@ class Hub(QMainWindow):
     def apply_answers(self, a):
         S["last_answers"] = a; save_settings(S)
         res = choose_engine(a, self.hw)
+        usable = [r for r in res if engine_state(BY_ID[r[1]]) not in ("set up by hand", "needs Linux")]
+        res = usable or res      # do not recommend what this computer cannot get with one click
         if not res:
             QMessageBox.information(self, "Auto mode", "No engine fits those answers."); return
         best = res[0][1]
@@ -1666,6 +1727,7 @@ def main():
     except Exception:
         pass
     app = QApplication(sys.argv); app.setApplicationName(C.APP)
+    C.link_colour(app)
     app.setStyleSheet(C.build_style(S.get("zoom", 100) / 100.0)); app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
     # One copy only: a second launch just brings the first window forward and exits.

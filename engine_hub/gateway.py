@@ -15,6 +15,8 @@ Run by hand:  python gateway.py --port 11500 --upstream http://127.0.0.1:8080/v1
 import os, sys, json, time, uuid, re, threading, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import local_door
+
 DEFAULT_PORT = 11500
 _state = {"server": None, "thread": None, "port": None, "upstream": None, "shield": True}
 _shield = {"made": None, "lock": threading.Lock()}
@@ -365,11 +367,25 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path.split("?")[0].rstrip("/")
         return p[3:] if p.startswith("/v1/") else p
 
+    def _refused(self, anth=False):
+        """The door: only programs and pages of this computer come in (local_door.py)."""
+        why = local_door.refused(self)
+        if why:
+            try:
+                import security_log
+                security_log.add("refused", {"what": "%s %s" % (self.command, self.path[:80]), "why": "%s Origin: %s, Host: %s" % (why, self.headers.get("Origin") or "none", self.headers.get("Host") or "none")})
+            except Exception:
+                pass
+            self._err(403, why, anth)
+        return bool(why)
+
     def do_OPTIONS(self):
         self.send_response(204); self.send_header("Access-Control-Allow-Origin", "http://127.0.0.1")
         self.send_header("Access-Control-Allow-Headers", "*"); self.end_headers()
 
     def do_GET(self):
+        if self._refused():
+            return
         p = self._norm(); up = _up()
         if p in ("/health", ""):
             return self._send(200, {"ok": True, "engine": up.get("engine"), "model": up.get("model"), "upstream": up.get("base"), "state": up.get("state")})
@@ -388,7 +404,10 @@ class Handler(BaseHTTPRequestHandler):
             return None
 
     def do_POST(self):
-        p = self._norm(); body = self._body(); anth = (p in ("/messages", "/messages/count_tokens"))
+        p = self._norm(); anth = (p in ("/messages", "/messages/count_tokens"))
+        if self._refused(anth):
+            return
+        body = self._body()
         if body is None:
             return self._err(400, "The request was not valid JSON.", anth)
         up = _up()

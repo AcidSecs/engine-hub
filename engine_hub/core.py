@@ -40,10 +40,11 @@ LOGS = os.path.join(DATA, "logs")
 SETTINGS = os.path.join(DATA, "settings.json")
 ACTIVE_FILE = os.path.join(DATA, "active_engine.json")
 os.makedirs(LOGS, exist_ok=True)
+plat.make_private(DATA)
 executor.init(DATA)
 
 import skins
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 REPO_URL = "https://github.com/AcidSecs/engine-hub"
 DEVELOPER = "Soroosh Hedayat"
 COMPANIES = "Acid Secs Productions Inc. & VectorNine Systems Inc."
@@ -53,11 +54,11 @@ TP_COLOR = "#35e0b0"; PP_COLOR = "#ffb347"; NO_COLOR = "#6b7a96"   # tensor, pip
 skins.apply(skins.DEFAULT, sys.modules[__name__])
 
 DEFAULTS = {"read_aloud_buttons": True, "tooltips": True, "logs": True, "start_at_signin": False,
-            "active": "strata", "auto_mode": False, "last_answers": {}, "config": {},
-            "recommended": "strata", "last_optimized": "", "adv_open": False, "active_auto": False,
+            "active": "llama_cpp", "auto_mode": False, "last_answers": {}, "config": {},
+            "recommended": "llama_cpp", "last_optimized": "", "adv_open": False, "active_auto": False,
             "skin": "Deep Current", "zoom": 100, "show_legend": True, "beginner_help": True, "profiles": {},
             "welcomed": False, "support_email": "", "engine_root": "", "plan_without_others": False,
-            "server_port": 8080, "stranger_shield": True, "hide_to_tray": True, "show_info_engines": True}
+            "server_port": 8080, "stranger_shield": True, "gateway_auto": True, "hide_to_tray": True, "show_info_engines": True}
 
 
 # ------------------------------------------------------------------ settings and logs
@@ -75,6 +76,7 @@ def save_settings(s):
     try:
         with open(SETTINGS, "w", encoding="utf-8") as f:
             json.dump(s, f, indent=2)
+        plat.make_private(SETTINGS)
     except Exception:
         logging.exception("save settings failed")
 
@@ -322,11 +324,17 @@ class ReadAloudBar(QWidget):
 def engine_state(e):
     if e["runs"] == "info":
         return "read only"
-    if e.get("get", "") == "installed":
-        return "installed"
+    import ready_engines
+    if e["id"] in ready_engines.FOUND_BY_US:      # looked up on this computer, never taken for granted
+        return "installed" if ready_engines.is_here(e["id"]) else "not downloaded yet"
+    if e["id"] in ready_engines.FILES:
+        import launcher
+        return "installed" if launcher.find_exe(e["id"]) else "not downloaded yet" if ready_engines.can_install(e["id"]) else "set up by hand"
     marker = os.path.join(ENGINE_ROOT, "installed", e["id"] + ".ok")
     if os.path.exists(marker):
-        return "set up in WSL" if e["runs"] == "wsl" else "installed"
+        return "set up in WSL" if e["runs"] == "wsl" and plat.IS_WIN else "installed"
+    if e["runs"] == "wsl" and not plat.IS_WIN:      # a real Linux needs no WSL; on a Mac these engines do not run
+        return "not downloaded yet" if plat.IS_LINUX else "needs Linux"
     if e["runs"] == "wsl":
         folder = os.path.join(ENGINE_ROOT, e["id"])
         if os.path.isdir(folder) and os.listdir(folder):
@@ -337,7 +345,8 @@ def engine_state(e):
         return "downloaded"
     if _found_elsewhere(e):
         return "installed"
-    return "not downloaded yet"
+    import installer
+    return "not downloaded yet" if installer.can_install(e["id"]) else "set up by hand"
 
 
 def _found_elsewhere(e):
@@ -358,6 +367,15 @@ def _found_elsewhere(e):
     return False
 
 
+def link_colour(app):
+    """Links in the colour of the skin. The system's dark blue cannot be read on a dark window."""
+    from PySide6.QtGui import QPalette
+    p = app.palette()
+    for g in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
+        p.setColor(g, QPalette.Link, QColor(ACCENT)); p.setColor(g, QPalette.LinkVisited, QColor(ACCENT))
+    app.setPalette(p)
+
+
 def set_startup(on):
     plat.set_autostart(on, os.path.abspath(__file__))
 
@@ -374,6 +392,10 @@ def _build_style_base(zoom=1.0):
         return max(int(round(n * zoom)), 8)
     return f"""
 QMainWindow, QDialog {{ background:{BG}; }}
+QTableWidget {{ background:{INNER}; color:{TEXT}; gridline-color:{LINE}; border:1px solid {LINE}; border-radius:8px; selection-background-color:{SEL}; selection-color:{TEXT}; }}
+QTableWidget::item {{ color:{TEXT}; padding:4px; }}
+QHeaderView {{ background:{BG}; border:0; }}
+QHeaderView::section, QTableCornerButton::section {{ background:{BG}; color:{TEXT}; border:0; border-bottom:1px solid {LINE}; padding:7px 6px; font-weight:600; }}
 QWidget {{ color:{TEXT}; font-size:{z(14)}px; }}
 QWidget#root {{ background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {BG1},stop:0.55 {BG},stop:1 {BG3}); }}
 QFrame#card {{ background:{CARD}; border:1px solid {LINE}; border-radius:12px; }}

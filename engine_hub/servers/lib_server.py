@@ -137,7 +137,7 @@ def load_candle(path, ctx):
         raise FileNotFoundError("model file not found: " + path)
     home_dir = "~/hub_engines/candle/m"
     name = os.path.basename(path)
-    chk = subprocess.run([*plat.wsl_prefix("Ubuntu", "soroosh82", "--exec"), "/bin/bash", "-c",
+    chk = subprocess.run([*plat.wsl_prefix("Ubuntu", None, "--exec"), "/bin/bash", "-c",
                           "test -x ~/hub_engines/candle/target/release/examples/quantized-qwen2-instruct && echo ok"],
                          capture_output=True, text=True, timeout=60, creationflags=(0x08000000 if os.name == "nt" else 0))
     if "ok" not in chk.stdout:
@@ -146,7 +146,7 @@ def load_candle(path, ctx):
     rest = path[2:].replace("\\", "/")
     src = "/mnt/%s%s" % (drive, rest)
     env = dict(os.environ, CANDLE_SRC=src, CANDLE_NAME=name, WSLENV="CANDLE_SRC:CANDLE_NAME")
-    r = subprocess.run([*plat.wsl_prefix("Ubuntu", "soroosh82", "--exec"), "/bin/bash", "-c",
+    r = subprocess.run([*plat.wsl_prefix("Ubuntu", None, "--exec"), "/bin/bash", "-c",
                         "mkdir -p %s; [ -f %s/$CANDLE_NAME ] || cp \"$CANDLE_SRC\" %s/$CANDLE_NAME" % (home_dir, home_dir, home_dir)],
                        capture_output=True, text=True, timeout=900, env=env, creationflags=(0x08000000 if os.name == "nt" else 0))
 
@@ -156,7 +156,7 @@ def load_candle(path, ctx):
                  WSLENV="CANDLE_PROMPT:CANDLE_NAME:CANDLE_N:CANDLE_T")
         cmd = ("cd ~; ~/hub_engines/candle/target/release/examples/quantized-qwen2-instruct --model ~/hub_engines/candle/m/$CANDLE_NAME "
                "--prompt \"$CANDLE_PROMPT\" -n $CANDLE_N --temperature $CANDLE_T 2>/dev/null")
-        r = subprocess.run([*plat.wsl_prefix("Ubuntu", "soroosh82", "--exec"), "/bin/bash", "-c", cmd],
+        r = subprocess.run([*plat.wsl_prefix("Ubuntu", None, "--exec"), "/bin/bash", "-c", cmd],
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env=e, creationflags=(0x08000000 if os.name == "nt" else 0))
         out = r.stdout.replace("\r\n", "\n")
         lines = [l for l in out.split("\n")]

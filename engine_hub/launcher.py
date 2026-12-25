@@ -3,12 +3,12 @@
 llama.cpp, Basalt and Ollama have their own code here; the other engines that can serve are described in serve_specs.py.
 Engines with nothing to start get a plain reason from serve_specs.why_not(). The launcher only ever stops a process that IT started (it remembers the process id in
 running.json); it never touches Strata or any other engine that was already running."""
-import os, json, time, shutil, subprocess, urllib.request, urllib.error
+import os, json, time, subprocess, urllib.request, urllib.error
 
 from plat import NO_WINDOW
 import plat
 DATA = plat.data_dir()
-import serve_specs
+import serve_specs, ready_engines
 LAUNCHABLE = {"llama_cpp", "basalt", "ollama"} | set(serve_specs.SPECS)
 OLLAMA_PORT = 11434
 _LAST_ALIAS = {"v": ""}
@@ -52,26 +52,13 @@ def find_exe(eid):
           "ik_llama_cpp": serve_specs.find_ik_server, "mistral_rs": serve_specs.find_mistralrs}.get(eid)
     if sp:
         return sp()
-    if eid == "ollama":
-        p = shutil.which("ollama")
-        if p:
-            return p
-        cand = os.path.join(plat.local_programs_dir(), "Ollama", "ollama.exe") if plat.IS_WIN else "/usr/local/bin/ollama"
-        return cand if os.path.isfile(cand) else None
+    if eid in ("ollama", "llama_cpp", "strata"):
+        return ready_engines.find(eid)
+    if eid in ready_engines.FILES:
+        return ready_engines.hub_program(eid) or serve_specs._find(eid, [plat.exe(ready_engines.PROGRAM[eid])])
     if eid == "basalt":
         d = _basalt_dir()
         return os.path.join(d, "bin", plat.exe("basalt")) if d else None
-    if eid == "llama_cpp":
-        p = shutil.which("llama-server")
-        if p:
-            return p
-        base = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages") if plat.IS_WIN else ""
-        if base and os.path.isdir(base):
-            for d in os.listdir(base):
-                if d.lower().startswith("ggml.llamacpp"):
-                    cand = os.path.join(base, d, "llama-server.exe")
-                    if os.path.isfile(cand):
-                        return cand
     return None
 
 
@@ -125,7 +112,7 @@ def build_command(eid, cfg, hw, port=8080):
     if eid == "ollama":
         exe = find_exe("ollama")
         if not exe:
-            raise RuntimeError("Ollama was not found. Install Ollama first.")
+            raise RuntimeError("Ollama was not found. Press Download for Ollama in the Hub first.")
         if _port_open(OLLAMA_PORT):
             raise RuntimeError("Ollama is already running (not started by the Hub). Quit it from its tray icon, then press Start here.")
         return [exe, "serve"]
@@ -134,12 +121,14 @@ def build_command(eid, cfg, hw, port=8080):
     exe = find_exe(eid)
     model = cfg.get("model") or ""
     if not exe:
-        raise RuntimeError("llama-server was not found. Install llama.cpp first.")
+        raise RuntimeError("llama-server was not found. Press Download for llama.cpp in the Hub first.")
     if not model or not os.path.isfile(model):
         raise RuntimeError("Pick a model file (a .gguf file) first.")
     args = [exe, "-m", model, "--host", "127.0.0.1", "--port", str(port),
             "-c", str(int(float(cfg.get("context_k_tokens") or 8) * 1024)),
             "-b", str(int(cfg.get("batch_size") or 512)), "-t", str(int(cfg.get("threads") or 8))]
+    if _knows(exe, "--cors-origins"):      # its default lets any web page that is open in a browser read the answers
+        args += ["--cors-origins", "http://127.0.0.1:%s,http://localhost:%s" % (port, port)]
     layers = cfg.get("gpu_layers")
     if layers == "all":
         args += ["-ngl", "999"]
@@ -157,6 +146,20 @@ def build_command(eid, cfg, hw, port=8080):
     return args
 
 
+_HELP = {}
+
+
+def _knows(exe, option):
+    """Does this version of the program have that option?"""
+    if exe not in _HELP:
+        try:
+            r = subprocess.run([exe, "--help"], capture_output=True, text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+            _HELP[exe] = r.stdout + r.stderr
+        except (OSError, subprocess.SubprocessError):
+            _HELP[exe] = ""
+    return option in _HELP[exe]
+
+
 def _read_state():
     try:
         with open(_state_file(), "r", encoding="utf-8") as f:
@@ -165,19 +168,26 @@ def _read_state():
         return {}
 
 
-def _alive(pid):
-    try:
-        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=10,
-                           creationflags=NO_WINDOW)
-        return str(pid) in r.stdout
-    except Exception:
-        return False
+_PROC = {"p": None}      # the engine this copy of the Hub started
+
+
+def _alive(pid, name=""):
+    """Is that program still running? Asked in the way of each system (plat.pid_alive). name: after a restart of the computer another program can have the same number."""
+    p = _PROC["p"]
+    if p is not None and p.pid == pid:
+        return p.poll() is None      # also clears up a program that has ended; on Linux and Mac it would look alive otherwise
+    return plat.pid_alive(pid, name)
+
+
+def _running(st):
+    """Engines such as Strata start in the background and their start command ends: for them the open port counts."""
+    return bool(st.get("pid")) and (_alive(st["pid"], st.get("program", "")) or bool(st.get("service")) and _port_open(st.get("port") or 0))
 
 
 def status(eid=None):
     """{'running': bool, 'pid', 'engine', 'port', 'url'} for the engine this Hub started."""
     st = _read_state()
-    if st.get("pid") and _alive(st["pid"]) and (eid is None or st.get("engine") == eid):
+    if _running(st) and (eid is None or st.get("engine") == eid):
         return dict(st, running=True)
     try:
         import publish
@@ -204,12 +214,16 @@ def start(eid, cfg, hw, port=8080):
     if spec:
         cwd = spec.get("cwd") or cwd
         env = dict(os.environ, **(spec.get("env") or {}))
-    p = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=cwd, env=env, **plat.popen_new_group_kwargs())
+    if spec.get("service") and _port_open(port):
+        raise RuntimeError("Something is already using port %d. Stop it first, or choose another port in Settings." % int(port))
+    p = _PROC["p"] = subprocess.Popen(args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=cwd, env=env, **plat.popen_new_group_kwargs())
     st = {"pid": p.pid, "engine": eid, "port": port, "url": f"http://127.0.0.1:{port}", "started": time.time(),
+          "program": "" if os.path.basename(args[0]) in ("bash", "sh", "wsl.exe") else os.path.basename(args[0]),
           "alias": _LAST_ALIAS["v"] if (eid == "basalt" or spec) else ""}
     if spec:
         st["ready"] = spec.get("ready") or serve_specs.OPENAI_READY
         st["openai"] = spec.get("openai", True)
+        st["service"] = bool(spec.get("service"))
         if spec.get("stop_cmd"):
             st["stop_cmd"] = spec["stop_cmd"]   # engines inside WSL need this to end the program that runs there
     with open(_state_file(), "w", encoding="utf-8") as f:
@@ -222,17 +236,34 @@ def start(eid, cfg, hw, port=8080):
     return st
 
 
+def _end(pid, st):
+    """Ends the engine and waits until it is really gone. One that does not listen is ended by force after 10 seconds."""
+    p = _PROC["p"] if _PROC["p"] is not None and _PROC["p"].pid == pid else None
+    plat.kill_tree(pid)
+    end = time.time() + 10
+    while time.time() < end and (_alive(pid, st.get("program", "")) or _port_open(st.get("port") or 0)):
+        time.sleep(0.2)
+    if not plat.IS_WIN and _alive(pid, st.get("program", "")):
+        plat.kill_tree(pid, force=True)
+    if p:
+        try:
+            p.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def stop():
     """Stops only the process this Hub started. Returns True when something was stopped."""
     st = _read_state()
     pid = st.get("pid")
-    if pid and _alive(pid):
+    if _running(st):
         if st.get("stop_cmd"):
             try:
-                subprocess.run(st["stop_cmd"], capture_output=True, timeout=30, creationflags=NO_WINDOW)
+                subprocess.run(st["stop_cmd"], capture_output=True, timeout=90 if st.get("service") else 30, creationflags=NO_WINDOW)
             except Exception:
                 pass
-        plat.kill_tree(pid)
+        if _alive(pid, st.get("program", "")):
+            _end(pid, st)
         with open(_state_file(), "w", encoding="utf-8") as f:
             json.dump({}, f)
         try:
@@ -281,7 +312,7 @@ def _wait_ready_inner(st, timeout=120):
                         return True
         except Exception:
             pass
-        if not _alive(st["pid"]):
+        if not _alive(st["pid"]) and not (st.get("service") and _PROC["p"] is not None and _PROC["p"].returncode == 0):
             return False
         time.sleep(1.5)
     return False

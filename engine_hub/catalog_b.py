@@ -4,11 +4,11 @@ ENGINES_B = [
     {
         "id": "vllm", "name": "vLLM", "runs": "native", "get": "pip:vllm",
         "link": "https://github.com/vllm-project/vllm",
-        "short": "A high-throughput server engine for many users at once. It is built for Linux, so on this PC it runs inside WSL (Ubuntu), where it is installed.",
+        "short": "A high-throughput server engine for many users at once. It is built for Linux. On Windows it runs inside WSL (Ubuntu). It needs an NVIDIA card.",
         "how": "vLLM keeps the model on the graphics card and manages the attention memory (the KV cache) in small pages, so memory is not wasted. It batches many requests together while they run (continuous batching), so the card is always busy. It reads Hugging Face model folders and many quantization formats such as AWQ, GPTQ and FP8, and offers an OpenAI style web server.",
         "why": "When several people or programs ask at the same time, vLLM serves far more tokens per second than a single-user engine.",
         "best": "Serving a model to many users or many parallel agent calls. Models in Hugging Face format that fit in video memory.",
-        "when": "Use it for batch jobs and multi-user serving. Do not use it when the model is bigger than video memory; use llama.cpp or Strata there. Windows support is not the main path for vLLM, so the Hub runs it inside WSL, where it is installed and tested.",
+        "when": "Use it for batch jobs and multi-user serving. Do not use it when the model is bigger than video memory; use llama.cpp or Strata there. Windows support is not the main path for vLLM, so the Hub runs it inside WSL there. The download is several GB, because it brings PyTorch along.",
     },
     {
         "id": "lmdeploy", "name": "LMDeploy (TurboMind)", "runs": "check", "get": "pip:lmdeploy",
@@ -17,7 +17,7 @@ ENGINES_B = [
         "how": "LMDeploy, from the InternLM team, has two engines. TurboMind is the performance engine for NVIDIA cards, with an INT4 and INT8 KV cache, persistent batching and 4-bit weights. The PyTorch engine is written in Python and is easier to extend. It also has quantization tools and a web server. Its documentation says it supports Linux and Windows, with an NVIDIA card and the CUDA toolkit.",
         "why": "TurboMind is fast on 4-bit models and strong with the InternLM and Qwen families, and the quantization tools are included.",
         "best": "NVIDIA cards, 4-bit serving, InternLM and Qwen models, vision-language models.",
-        "when": "Use it when you want faster serving than plain Python engines on an NVIDIA card. Windows wheels have existed for some versions, so the installer must test which release works here before this engine is marked ready.",
+        "when": "Use it when you want faster serving than plain Python engines on an NVIDIA card. Windows wheels have existed for some versions, so not every release works on Windows.",
     },
     {
         "id": "exllamav2", "name": "ExLlamaV2", "runs": "native", "get": "pip:exllamav2",
@@ -53,7 +53,7 @@ ENGINES_B = [
         "how": "mistral.rs is written in Rust on top of the Candle library. It loads GGUF and Hugging Face models, supports in-place quantization (ISQ) so a full model can be shrunk as it loads, and handles text, vision, speech and image models. It has PagedAttention, speculative decoding, per-layer device mapping across cards and the processor, and an OpenAI style server.",
         "why": "One program covers many model types without Python, and it can quantize on the fly.",
         "best": "Multi-modal use and running Hugging Face models directly with automatic quantization.",
-        "when": "Use it when you want a single Rust binary and model types that llama.cpp lacks. Build from source needs the Rust tools, which are installed here.",
+        "when": "Use it when you want a single Rust binary and model types that llama.cpp lacks. Building it from source needs the Rust tools.",
     },
     {
         "id": "candle", "name": "Hugging Face Candle", "runs": "native", "get": "git:https://github.com/huggingface/candle",
@@ -77,7 +77,7 @@ ENGINES_B = [
         "id": "onnxruntime_genai", "name": "ONNX Runtime GenAI", "runs": "native", "get": "pip:onnxruntime-genai",
         "link": "https://github.com/microsoft/onnxruntime-genai",
         "short": "Microsoft's generate loop for ONNX models, with DirectML and CUDA support on Windows.",
-        "how": "ONNX Runtime GenAI adds the text generation loop (tokenizing, sampling, KV cache, beam search) on top of ONNX Runtime. Models are exported or downloaded in ONNX format, and the runtime then picks an execution provider: CUDA for NVIDIA, DirectML for any Windows graphics card, or the processor. Version 1.29 of onnxruntime is already on this PC.",
+        "how": "ONNX Runtime GenAI adds the text generation loop (tokenizing, sampling, KV cache, beam search) on top of ONNX Runtime. Models are exported or downloaded in ONNX format, and the runtime then picks an execution provider: CUDA for NVIDIA, DirectML for any Windows graphics card, or the processor.",
         "why": "It is the Windows-native path that works across NVIDIA, AMD and Intel graphics cards, and it is what Microsoft's own apps use.",
         "best": "Windows apps that must run on any graphics hardware, and small to mid-size models such as Phi.",
         "when": "Use it for Windows distribution to users with unknown hardware. Models must be in ONNX format, which limits the choice.",
@@ -87,9 +87,9 @@ ENGINES_B = [
         "link": "https://github.com/openvinotoolkit/openvino.genai",
         "short": "Intel's engine for running models on Intel processors, graphics and NPUs.",
         "how": "OpenVINO GenAI is Intel's runtime for text generation. Models are converted to the OpenVINO format with optimum-intel, and the runtime then runs them on Intel CPUs, Intel Arc and integrated graphics, and Intel NPUs, with 4-bit weight compression and speculative decoding.",
-        "why": "It makes the best use of Intel hardware. This PC has NVIDIA cards, so the gain here is mainly on the processor.",
+        "why": "It makes the best use of Intel processors and graphics.",
         "best": "Intel laptops and desktops, and processor-only use with compressed weights.",
-        "when": "Use it on Intel hardware. On this PC prefer an NVIDIA engine for large models.",
+        "when": "Use it on Intel hardware. With an NVIDIA card, prefer an NVIDIA engine for large models.",
     },
     {
         "id": "modular_max", "name": "Modular MAX", "runs": "check", "get": "pip:modular",
@@ -107,7 +107,7 @@ ENGINES_B = [
         "how": "MNN is Alibaba's small, fast neural network engine. Its LLM part exports a model to the MNN format with 4-bit or 8-bit weights, then runs it on the processor, on OpenCL, Vulkan or Metal graphics, and on phone NPUs. It ships Android and iOS apps and also works on Windows and Linux.",
         "why": "Very small and quick on phones and weak hardware, with low memory use.",
         "best": "Phones, tablets and edge boxes. Small models.",
-        "when": "Use it when the target is a phone or tiny device. On this PC, llama.cpp is simpler.",
+        "when": "Use it when the target is a phone or tiny device. On a desktop PC, llama.cpp is simpler.",
     },
     {
         "id": "transformers_js", "name": "Transformers.js", "runs": "native", "get": "npm:@huggingface/transformers",
@@ -128,9 +128,9 @@ ENGINES_B = [
         "when": "Use it for browser-only deployments. The first load downloads the whole model, so it is for models of a few gigabytes.",
     },
     {
-        "id": "ollama", "name": "Ollama", "runs": "native", "get": "installed",
+        "id": "ollama", "name": "Ollama", "runs": "native", "get": "hub:ollama",
         "link": "https://github.com/ollama/ollama",
-        "short": "The easiest way to download and run models with one command. Already installed here.",
+        "short": "The easiest way to download and run models with one command.",
         "how": "Ollama is a background service that downloads models from its own library, stores them, loads them on demand and unloads them when idle. It runs llama.cpp style GGUF models through its own runner, chooses how many layers go on the graphics card, and offers a local API on port 11434 plus an OpenAI style API.",
         "why": "It removes nearly all setup. Hundreds of apps already know how to talk to it.",
         "best": "Everyday use, apps that expect Ollama, and quick model switching.",

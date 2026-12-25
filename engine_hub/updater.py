@@ -5,10 +5,11 @@ Works from the 'get' field of each catalog entry:
   git:URL     the engine folder is a git clone, git fetch shows how far behind, git pull --ff-only updates it
   github-release:OWNER/REPO   newest release from GitHub, downloaded next to the old one (the old folder is kept)
   npm:NAME    npm view / npm update -g
+  hub:ID      a program that the Hub itself downloaded or brought along (ready_engines.py): the newest official release, next to the old one
   cargo:...   no automatic check (reported as manual)
 Nothing here ever deletes anything. Old release folders stay where they are."""
-import os, re, sys, json, subprocess, shutil, zipfile, urllib.request, time
-import plat
+import os, re, sys, json, subprocess, zipfile, urllib.request, time
+import plat, ready_engines
 
 from plat import NO_WINDOW
 SPECIAL = {"ollama": "winget:Ollama.Ollama", "vllm": "wslpip:vllm"}   # vllm lives in a WSL venv, never in Windows Python
@@ -18,6 +19,8 @@ UA = {"User-Agent": "EngineHub-updater"}
 
 
 def source(e):
+    if ready_engines.managed(e["id"]) or (e["id"] == "strata" and ready_engines.strata_program()):
+        return "hub:" + e["id"]
     return SPECIAL.get(e["id"]) or e.get("get", "") or ""
 
 
@@ -32,7 +35,9 @@ def target(e):
 
 
 def can_update(e):
-    return kind(e) in ("winget", "pip", "wslpip", "git", "github-release", "npm")
+    if e["id"] == "strata" and not ready_engines.strata_program():
+        return False      # the Claude desktop app keeps its own copy up to date
+    return kind(e) in ("hub", "pip", "wslpip", "git", "github-release", "npm") or (kind(e) == "winget" and plat.IS_WIN)
 
 
 def _run(cmd, timeout=120, cwd=None):
@@ -50,8 +55,14 @@ def _wsl(sh, timeout=120):
     return _run([*plat.wsl_prefix(WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", sh], timeout)
 
 
+def _venv_of(eid):
+    """The engine's own Python folder: the one the Hub made, or one that was set up by hand before."""
+    own, old = "~/hub_engines/%s/venv" % eid, WSL_VENVS.get(eid)
+    return "$([ -x %s/bin/python ] && echo %s || echo %s)" % (own, own, old) if old else own
+
+
 def _wsl_pip_version(venv, pkg):
-    rc, out = _wsl(f'{venv}/bin/python -m pip show {pkg} 2>/dev/null | sed -n "s/^Version: //p"', 90)
+    rc, out = _wsl(f'{venv}/bin/python -c "import importlib.metadata as m; print(m.version(\'{pkg}\'))" 2>/dev/null', 90)
     return out.strip().splitlines()[-1].strip() if rc == 0 and out.strip() else ""
 
 
@@ -143,7 +154,15 @@ def check(e, root):
     try:
         if k == "winget" and not plat.IS_WIN:
             r["state"] = "cannot check"; r["note"] = "winget exists only on Windows; update it with your system's package manager"; return r
-        if k == "winget":
+        if k == "hub" and t == "strata":
+            rc, out = _run([ready_engines.strata_program(), "--version"], 60)
+            r["installed"] = next(iter(re.findall(r"\d+\.\d+\.\d+", out)), "")
+            r["latest"] = str(_get_json("https://api.github.com/repos/Niko1221/Strata/releases/latest").get("tag_name", "")).lstrip("v")
+            r["state"] = "update available" if newer(r["latest"], r["installed"]) else "up to date"
+        elif k == "hub":
+            r["installed"], r["latest"] = ready_engines.version_in_use(t), ready_engines.newest(t)[0]
+            r["state"] = "up to date" if r["installed"] == r["latest"] else "update available"
+        elif k == "winget":
             rc, out = _run(["winget", "list", "--id", t, "--exact", "--accept-source-agreements"], 90)
             p = parse_winget(out, t)
             if not p:
@@ -157,7 +176,7 @@ def check(e, root):
             r["latest"] = _get_json(f"https://pypi.org/pypi/{name}/json")["info"]["version"]
             r["state"] = "update available" if newer(r["latest"], r["installed"]) else "up to date"
         elif k == "wslpip":
-            venv = WSL_VENVS.get(e["id"], "~/hub_engines/%s/venv" % e["id"])
+            venv = _venv_of(e["id"])
             r["installed"] = _wsl_pip_version(venv, t)
             if not r["installed"]:
                 r["state"] = "cannot check"; r["note"] = "not found in the WSL environment"; return r
@@ -222,6 +241,9 @@ def update(e, root, say=lambda s: None):
     try:
         if k == "winget" and not plat.IS_WIN:
             return False, "winget exists only on Windows; update it with your system's package manager"
+        if k == "hub":
+            ready_engines.install(t, say)
+            return True, "updated"
         if k == "winget":
             rc, out = _run(["winget", "upgrade", "--id", t, "--exact", "--silent", "--accept-package-agreements",
                             "--accept-source-agreements"], 900)
@@ -231,8 +253,8 @@ def update(e, root, say=lambda s: None):
             rc, out = _run([sys.executable, "-m", "pip", "install", "-U", t], 900)
             return rc == 0, ("updated" if rc == 0 else out.strip().splitlines()[-1])
         if k == "wslpip":
-            venv = WSL_VENVS.get(e["id"], "~/hub_engines/%s/venv" % e["id"])
-            say("updating inside WSL")
+            venv = _venv_of(e["id"])
+            say("updating")
             rc, out = _wsl(f'(command -v uv >/dev/null && uv pip install --python {venv}/bin/python -U {t}) || {venv}/bin/python -m pip install -U {t}', 1800)
             return rc == 0, ("updated" if rc == 0 else (out.strip().splitlines() or ["WSL update failed"])[-1])
         if k == "git":
@@ -254,6 +276,11 @@ def update(e, root, say=lambda s: None):
             _download(a["browser_download_url"], fn, say)
             if a.get("size") and os.path.getsize(fn) != a["size"]:
                 return False, "the download is incomplete (size does not match)"
+            import hashlib
+            with open(fn, "rb") as f:
+                got = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
+            if got != a.get("digest"):
+                return False, "the download does not match the checksum that GitHub gives, so it was not unpacked"
             if fn.lower().endswith(".zip"):
                 dest = os.path.join(base, os.path.splitext(a["name"])[0])
                 if os.path.isdir(dest) and os.listdir(dest):

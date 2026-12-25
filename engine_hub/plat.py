@@ -14,6 +14,19 @@ NO_WINDOW = 0x08000000 if IS_WIN else 0
 APP = "EngineHub"
 
 
+def _give_back_library_path():
+    """The packaged program (PyInstaller) points this variable at its own files. Engines started by the Hub must not get it: they would load the wrong libraries."""
+    for v in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+        if getattr(sys, "frozen", False) and v in os.environ:
+            os.environ.pop(v)
+            old = os.environ.pop(v + "_ORIG", None)
+            if old:
+                os.environ[v] = old
+
+
+_give_back_library_path()
+
+
 def data_dir():
     """Per-user settings folder: %APPDATA%\\EngineHub, ~/Library/Application Support/EngineHub, or ~/.config/EngineHub."""
     if IS_WIN:
@@ -62,7 +75,7 @@ def default_engine_root():
     env = os.environ.get("ENGINE_HUB_ROOT")
     if env:
         return env
-    if IS_WIN:
+    if IS_WIN and os.path.isdir(r"B:\B Drive\AI_Engines"):
         return r"B:\B Drive\AI_Engines"
     return os.path.join(os.path.expanduser("~"), "AI_Engines")
 
@@ -78,17 +91,18 @@ def open_path(target):
         subprocess.Popen(["open" if IS_MAC else "xdg-open", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def kill_tree(pid, timeout=20):
-    """Stop a process and everything it started."""
+def kill_tree(pid, timeout=20, force=False):
+    """Stop a process and everything it started. Linux and Mac: first a friendly request to end, with force=True at once."""
+    sig = signal.SIGTERM if IS_WIN or not force else signal.SIGKILL
     if IS_WIN:
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
         return
     try:
         pgid = os.getpgid(int(pid))
-        os.killpg(pgid, signal.SIGTERM)
+        os.killpg(pgid, sig)
     except Exception:
         try:
-            os.kill(int(pid), signal.SIGTERM)
+            os.kill(int(pid), sig)
         except Exception:
             pass
 
@@ -100,13 +114,16 @@ def popen_new_group_kwargs():
     return {"start_new_session": True}
 
 
-def pid_alive(pid):
+def pid_alive(pid, name=""):
+    """Is the program with this number running? With a name, only when it is that program (numbers are used again after a restart)."""
     try:
         if IS_WIN:
-            r = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/NH"], capture_output=True, text=True, timeout=10, creationflags=NO_WINDOW)
-            return str(int(pid)) in r.stdout
-        os.kill(int(pid), 0)
-        return True
+            r = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/NH", "/FO", "CSV"], capture_output=True, text=True, errors="replace", timeout=10, creationflags=NO_WINDOW)
+            row = [x.strip('"') for x in r.stdout.strip().split('","')]
+            return len(row) > 1 and row[1] == str(int(pid)) and (not name or row[0].lower() == name.lower())
+        r = subprocess.run(["ps", "-p", str(int(pid)), "-o", "stat=,command="], capture_output=True, text=True, errors="replace", timeout=10)
+        out = r.stdout.strip()
+        return bool(out) and not out.startswith("Z") and (not name or name in out)      # Z = ended, only its entry is left
     except Exception:
         return False
 
@@ -169,6 +186,15 @@ def autostart_enabled():
 def which(name):
     """shutil.which that also finds the Windows .exe form."""
     return shutil.which(name) or (shutil.which(exe(name)) if IS_WIN else None)
+
+
+def make_private(path):
+    """Only the person's own account may read this file. On Windows the user's own folder already has that rule."""
+    if not IS_WIN:
+        try:
+            os.chmod(path, 0o700 if os.path.isdir(path) else 0o600)
+        except OSError:
+            pass
 
 
 def wsl_prefix(distro="Ubuntu", user=None, sep="--exec"):

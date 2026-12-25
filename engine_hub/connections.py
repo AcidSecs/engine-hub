@@ -24,7 +24,7 @@ AUTO_PORT = 8790
 COMFY_PORT = 8188
 COMFY_DIR_WSL = "/mnt/b/B Drive/VHDX_Extras/ComfyUI"
 COMFY_OUT_DIRS = [os.path.join(AUTO_DIR, "outputs"), r"B:\B Drive\VHDX_Extras\ComfyUI\output"]
-PYW = r"C:\Users\soroo\AppData\Local\Programs\Python\Python312\pythonw.exe"
+PYW = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python", "Python312", "pythonw.exe")
 if not os.path.isfile(PYW):
     PYW = plat.gui_python()      # another PC, Linux or macOS: use the Python that runs the Hub
 MODES = ("none", "automated", "regular")
@@ -178,7 +178,7 @@ def comfy_state():
 def _start_comfy(d):
     if port_open(COMFY_PORT):
         return "ComfyUI is already running."
-    cmd = [*plat.wsl_prefix("Ubuntu", "soroosh82", "--"), "bash", "-lc",
+    cmd = [*plat.wsl_prefix("Ubuntu", None, "--"), "bash", "-lc",
            "export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%d; cd '%s' && ./venv/bin/python main.py --listen 127.0.0.1" % (comfy_gpu_index(), COMFY_DIR_WSL)]
     p = subprocess.Popen(cmd, creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     d.setdefault("started", {})["comfy"] = p.pid

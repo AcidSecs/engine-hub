@@ -14,7 +14,7 @@ import publish
 import plat
 from plat import NO_WINDOW
 HERE = os.path.dirname(os.path.abspath(__file__))
-PYW = r"C:\Users\soroo\AppData\Local\Programs\Python\Python312\pythonw.exe"
+PYW = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python", "Python312", "pythonw.exe")
 if not os.path.isfile(PYW):
     PYW = plat.gui_python()      # another PC, Linux or macOS: use the Python that runs the Hub
 
@@ -25,7 +25,7 @@ DEFAULTS = [
      "handover": {"type": "json_config", "path": r"S:\S Drive\ModelLab_Recursive\config.json", "set": {"model_source": "engine_hub"}},
      "note": "The lab reads Engine Hub's published file by itself. This switches its Model source to Engine Hub and opens the lab."},
     {"id": "comfyui", "name": "ComfyUI", "builtin": True,
-     "launch": [*plat.wsl_prefix("Ubuntu", "soroosh82", "--"), "bash", "-lc",
+     "launch": [*plat.wsl_prefix("Ubuntu", None, "--"), "bash", "-lc",
                 "export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1; cd '/mnt/b/B Drive/VHDX_Extras/ComfyUI' && ./venv/bin/python main.py --listen 127.0.0.1"],
      "url": "http://127.0.0.1:8188",
      "handover": {"type": "custom_node", "src": os.path.join(os.path.dirname(HERE), "clients", "comfyui_node"),

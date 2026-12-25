@@ -8,7 +8,7 @@ folder, and never delete anything. Reusable: the only Engine Hub parts used are 
 import os, io, re, json, time, base64, secrets, mimetypes, threading, urllib.request, urllib.error, urllib.parse, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import publish, connections
+import local_door, publish, connections
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -189,6 +189,29 @@ def extract(name, raw, ext=None):
     return {"kind": "binary", "name": name, "note": "This kind of file cannot be read as text (%d bytes)." % len(raw)}
 
 
+def for_model(r):
+    """A file on its way to the model: Stranger Shield takes out orders that somebody hid in it. The editor gets the file as it is."""
+    if r.get("kind") != "text":
+        return r
+    try:
+        import core
+        if not core.S.get("stranger_shield", True):
+            return r
+    except Exception:
+        pass
+    try:
+        import shield_messages
+        clean = getattr(shield_messages, "clean_file", None)
+    except Exception:
+        clean = None
+    if clean:
+        text, notes = clean(r.get("name") or "file", r.get("text") or "")
+        r = dict(r, text=text, shield=[str(n) for n in notes or []][:20])
+        if r["shield"]:
+            r["note"] = "; ".join(x for x in (r.get("note"), "Stranger Shield: " + " ".join(r["shield"])[:300]) if x)
+    return r
+
+
 # ------------------------------------------------------------------ 3D files
 def list_models3d():
     out = []; roots = [(x["path"], "folder") for x in load_perms()["folders"]] + [(p, "comfy") for p in connections.COMFY_OUT_DIRS]
@@ -271,10 +294,14 @@ class _H(BaseHTTPRequestHandler):
     def _json(self, code, obj):
         b = json.dumps(obj).encode("utf-8")
         self.send_response(code); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(b)))
-        self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(b)
+        self.send_header("Cache-Control", "no-store"); self.send_header("X-Content-Type-Options", "nosniff"); self.end_headers(); self.wfile.write(b)
 
-    def _bytes(self, code, ctype, b):
-        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b))); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(b)
+    def _bytes(self, code, ctype, b, rules=""):
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b))); self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Referrer-Policy", "no-referrer")
+        if rules:
+            self.send_header("Content-Security-Policy", rules)
+        self.end_headers(); self.wfile.write(b)
 
     def _host_ok(self):
         h = (self.headers.get("Host") or "")
@@ -282,17 +309,19 @@ class _H(BaseHTTPRequestHandler):
 
     def _authed(self, q):
         tok = self.headers.get("X-Studio-Token") or (q.get("t") or [""])[0]
-        return secrets.compare_digest(tok, _STATE["token"])
+        return secrets.compare_digest(tok.encode("utf-8", "replace"), _STATE["token"].encode())
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
-        if not self._host_ok():
+        if not self._host_ok() or local_door.refused(self, body=False):
             return self._bytes(403, "text/plain", b"Not allowed")
         p = u.path
         if p in ("/", "/index.html"):
             with open(os.path.join(WEB, "studio.html"), "r", encoding="utf-8") as f:
                 html = f.read().replace("__TOKEN__", _STATE["token"])
-            return self._bytes(200, "text/html; charset=utf-8", html.encode("utf-8"))
+            n = secrets.token_urlsafe(16)      # only the page's own scripts run, and nothing goes to another site, whatever a model writes
+            html = html.replace("<script ", '<script nonce="%s" ' % n)
+            return self._bytes(200, "text/html; charset=utf-8", html.encode("utf-8"), local_door.page_rules(n, frames=True))
         if p.startswith("/vendor/"):
             fp = os.path.normpath(os.path.join(WEB, p.lstrip("/").replace("/", os.sep)))
             if _inside(os.path.normcase(fp), os.path.normcase(os.path.join(WEB, "vendor"))) and os.path.isfile(fp):
@@ -310,7 +339,8 @@ class _H(BaseHTTPRequestHandler):
             if p == "/api/fs/list":
                 return self._json(200, list_dir((q.get("path") or [""])[0]))
             if p == "/api/fs/read":
-                return self._json(200, read_text((q.get("path") or [""])[0]))
+                r = read_text((q.get("path") or [""])[0])
+                return self._json(200, for_model(r) if (q.get("for") or [""])[0] == "model" else r)
             if p == "/api/models3d":
                 return self._json(200, {"files": list_models3d()})
             if p == "/api/file3d":
@@ -339,7 +369,7 @@ class _H(BaseHTTPRequestHandler):
             raw = self.rfile.read(n)
             p = u.path
             if p == "/api/extract":
-                return self._json(200, extract((q.get("name") or ["file"])[0], raw))
+                return self._json(200, for_model(extract((q.get("name") or ["file"])[0], raw)))
             body = json.loads(raw.decode("utf-8") or "{}")
             if p == "/api/chat":
                 return _chat_stream(self, body)

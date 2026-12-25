@@ -16,7 +16,7 @@ def support_email():
 
 
 def mailto(subject="Engine Hub feedback", extra="", to=None):
-    body = (f"{extra}\n\n---\nEngine Hub {C.VERSION}\nWindows: {platform.version()}\n"
+    body = (f"{extra}\n\n---\nEngine Hub {C.VERSION}\nSystem: {platform.platform()}\n"
             "(Please describe what you were doing and what you expected. Add a screenshot if you can.)\n")
     return f"mailto:{to or support_email()}?subject={urllib.parse.quote(subject)}&body={urllib.parse.quote(body)}"
 
@@ -27,7 +27,7 @@ def open_mail(subject="Engine Hub feedback", extra="", to=None):
 
 def system_text(hw):
     g = ", ".join(f"{x['name']} {x['total_gb']} GB" for x in (hw or {}).get("gpus", [])) or "none found"
-    return (f"Engine Hub {C.VERSION}\nWindows {platform.version()}\nGPUs: {g}\nCPU: {(hw or {}).get('cpu', '?')}\n"
+    return (f"Engine Hub {C.VERSION}\nSystem: {platform.platform()}\nGPUs: {g}\nCPU: {(hw or {}).get('cpu', '?')}\n"
             f"RAM: {(hw or {}).get('ram_gb', '?')} GB\nPython {sys.version.split()[0]}")
 
 
@@ -53,7 +53,7 @@ class AboutDialog(QDialog):
         for text, fn in (("Send feedback", lambda: open_mail("Engine Hub feedback", "", C.FEEDBACK_EMAIL)),
                          ("Get support", lambda: open_mail("Engine Hub support")),
                          ("Project page on GitHub", lambda: plat.open_path(C.REPO_URL)),
-                         ("Read the licence", self.licence)):
+                         ("Credits and licences", self.licence)):
             b = QPushButton(text); b.clicked.connect(fn); row.addWidget(b)
         row2 = QHBoxLayout(); v.addLayout(row2)
         cp = QPushButton("Copy system details for a support email"); cp.clicked.connect(self.copy_sys); row2.addWidget(cp)
@@ -61,11 +61,8 @@ class AboutDialog(QDialog):
         em = QLabel(f"<span style='color:{C.DIM}'>Support: {support_email()} · Feedback: {C.FEEDBACK_EMAIL}</span>"); em.setAlignment(Qt.AlignCenter); v.addWidget(em)
 
     def licence(self):
-        f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "LICENSE")
-        if os.path.isfile(f):
-            plat.open_path(f)
-        else:
-            plat.open_path(C.REPO_URL + "/blob/main/LICENSE")
+        import safety_windows
+        safety_windows.CreditsDialog(self).exec()
 
     def copy_sys(self):
         QApplication.clipboard().setText(system_text(self.hw))

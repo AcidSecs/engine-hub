@@ -23,6 +23,15 @@ def _data_dir():
         return plat.data_dir()
 
 
+def _private(p):
+    """The file can hold the engine's key, so only the person's own account may read it."""
+    try:
+        import plat
+        plat.make_private(p)
+    except Exception:
+        pass
+
+
 def path():
     return os.path.join(_data_dir(), NAME)
 
@@ -46,12 +55,14 @@ def _write(d):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=2)
     os.replace(tmp, path())
+    _private(path())
     # A second copy next to the Hub program, because programs inside WSL (ComfyUI) cannot always see the AppData folder.
     try:
         mdir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "published")
         os.makedirs(mdir, exist_ok=True)
         with open(os.path.join(mdir, NAME), "w", encoding="utf-8") as f:
             json.dump(d, f, indent=2)
+        _private(os.path.join(mdir, NAME))
     except Exception:
         pass
     return d

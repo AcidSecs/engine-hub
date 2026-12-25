@@ -5,7 +5,7 @@ Recipe kinds:
   PIP_RECIPES   Windows Python packages, installed with uv into AI_Engines\\venvs\\<id>
   MSVC_PIP      a Python package that must be compiled here (runs inside the Visual Studio build environment)
   WSL_RECIPES   engines that run in WSL (Ubuntu); bash text run with the engine's venv created at ~/hub_engines/<id>/venv
-  GH_RELEASES   programs that come as a ready-made Windows zip on GitHub
+  ready_engines.py   llama.cpp, Ollama, Strata and other programs that come ready-made for all three systems
   EXTRA         build recipes (cmake, cargo, npm, cl) registered below: id -> function(say) -> bool
 Command line:  python installer.py <engine id> [<engine id> ...]"""
 import os, sys, subprocess, shutil, time, tempfile
@@ -13,7 +13,7 @@ import plat
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serve_specs as S
-import new_model_engines
+import new_model_engines, ready_engines
 
 from plat import NO_WINDOW
 VS = r"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
@@ -51,7 +51,11 @@ _MPI_DEBS = ('D=~/hub_engines/tensorrt_llm/mpi; mkdir -p $D/debs; cd $D/debs; '
              'for l in libmpi.so.40 libmpi.so; do ln -sf $D/root/usr/lib/x86_64-linux-gnu/openmpi/lib/libmpi.so.40 ~/hub_engines/tensorrt_llm/venv/lib/$l; done; '
              'cd ~; ')
 
+# The Python installer uv, from its own release page, for a computer that does not have it. Kept in the engines folder.
+UV_FILE = {"windows": "uv-x86_64-pc-windows-msvc.zip", "linux": "uv-x86_64-unknown-linux-gnu.tar.gz", "macos": "uv-aarch64-apple-darwin.tar.gz"}
+
 WSL_RECIPES = {   # id -> bash text run with the engine's venv created at ~/hub_engines/<id>/venv ($P is its python)
+    "vllm": 'uv pip install --python "$P" vllm --torch-backend=auto && "$P" -c "import vllm"',
     "sglang": 'uv pip install --python "$P" "sglang[all]"',
     # Aphrodite is now called Sonar. Its own installer needs Python 3.13 and a torch it does not bring, then its audio library must match its CUDA 13.2 torch.
     "aphrodite": ('uv pip install --python "$P" torch==2.11.0 torchaudio==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu130; '
@@ -80,8 +84,18 @@ WSL_RECIPES = {   # id -> bash text run with the engine's venv created at ~/hub_
 WSL_PYTHON = {"aphrodite": "3.13"}   # engines that need a different Python than 3.12
 
 
-def _uv():
-    return shutil.which("uv") or (UV_FALLBACK if os.path.isfile(UV_FALLBACK) else None)
+def _uv(say=None):
+    """The uv program: the one on this computer, or the Hub's own copy. With say, a missing one is downloaded (checked, about 17 MB)."""
+    base = os.path.join(S.engine_root(), "tools", "uv")
+    own = next((os.path.join(r, plat.exe("uv")) for r, _d, f in os.walk(base) if plat.exe("uv") in f), None)
+    p = shutil.which("uv") or (UV_FALLBACK if os.path.isfile(UV_FALLBACK) else None) or own
+    if p or not say or not ready_engines.right_processor():
+        return p
+    rel = new_model_engines._json("https://api.github.com/repos/astral-sh/uv/releases/latest")
+    a = next(a for a in rel["assets"] if a["name"] == UV_FILE[ready_engines.SYSTEM])
+    os.makedirs(base, exist_ok=True)
+    new_model_engines._unpack(new_model_engines._download(a, base, say), base)
+    return _uv()
 
 
 def _env():
@@ -108,9 +122,9 @@ def _run(cmd, say, cwd=None, env=None, shell=False):
 def venv_for(eid, say):
     d = os.path.join(S.engine_root(), "venvs", eid)
     if not os.path.isfile(plat.venv_python_in(d)):
-        uv = _uv()
+        uv = _uv(say)
         if not uv:
-            raise RuntimeError("uv (the Python installer) was not found on this PC.")
+            raise RuntimeError("uv (the Python installer) was not found on this computer and could not be downloaded.")
         if _run([uv, "venv", "--python", "3.12", d], say) != 0:
             raise RuntimeError("Could not create the engine's Python folder.")
     return plat.venv_python_in(d)
@@ -118,7 +132,7 @@ def venv_for(eid, say):
 
 def install_pip(eid, say):
     py = venv_for(eid, say)
-    uv = _uv()
+    uv = _uv(say)
     for pk in PIP_RECIPES[eid]:
         if pk and pk[0] == "!uninstall":
             _run([uv, "pip", "uninstall", "--python", py] + pk[1:], say)   # fine if it was not installed
@@ -160,38 +174,12 @@ def install_wsl(eid, say):
     body = WSL_RECIPES[eid]
     py = WSL_PYTHON.get(eid, "3.12")
     sh = ('export PATH="$HOME/.local/bin:$PATH"; command -v uv >/dev/null 2>&1 || (curl -LsSf https://astral.sh/uv/install.sh | sh); '
-          'export PATH="$HOME/.local/bin:$PATH"; export CUDA_HOME=/usr/local/cuda-13.3; export PATH="$CUDA_HOME/bin:$PATH"; '
+          'export PATH="$HOME/.local/bin:$PATH"; [ -d /usr/local/cuda-13.3 ] && export CUDA_HOME=/usr/local/cuda-13.3 PATH="/usr/local/cuda-13.3/bin:$PATH"; '
           'mkdir -p ~/hub_engines/%s; [ -x ~/hub_engines/%s/venv/bin/python ] || uv venv --python %s ~/hub_engines/%s/venv; '
           'P=~/hub_engines/%s/venv/bin/python; %s') % (eid, eid, py, eid, eid, body)
+    if not plat.IS_WIN and _uv(say):      # the checked copy of uv, so that no installer script from the web has to run
+        sh = 'export PATH="%s:$PATH"; ' % os.path.dirname(_uv()).replace('"', "") + sh
     return _run([*plat.wsl_prefix(S.WSL_DISTRO, None, "--exec"), "/bin/bash", "-lc", sh], say, env=dict(os.environ)) == 0
-
-
-# programs that come as a ready-made Windows zip on GitHub: id -> (repo, pattern the file name must match)
-GH_RELEASES = {
-    "kinetic": ("Veloresearch/kinetic", r"windows-x86_64-cuda\.zip$"),
-    "rai": ("Classevelabs/rai", r"x86_64-pc-windows-msvc\.zip$"),
-}
-
-
-def install_gh_release(eid, say):
-    import json, re, urllib.request, zipfile
-    repo, pat = GH_RELEASES[eid]
-    req = urllib.request.Request("https://api.github.com/repos/%s/releases/latest" % repo, headers={"User-Agent": "enginehub"})
-    rel = json.load(urllib.request.urlopen(req, timeout=60))
-    asset = next((a for a in rel["assets"] if re.search(pat, a["name"])), None)
-    if not asset:
-        say("no matching file in the latest release of " + repo)
-        return False
-    dest = os.path.join(S.engine_root(), eid, "release")
-    os.makedirs(dest, exist_ok=True)
-    zpath = os.path.join(dest, asset["name"])
-    if not os.path.isfile(zpath) or os.path.getsize(zpath) != asset["size"]:
-        say("download %s (%d MB)" % (asset["name"], asset["size"] // 1000000))
-        urllib.request.urlretrieve(asset["browser_download_url"], zpath)
-    with zipfile.ZipFile(zpath) as z:
-        z.extractall(dest)
-    say("unpacked into " + dest)
-    return True
 
 
 # ---------- programs built here with a compiler (cmake, cargo, cl) and the Node engine ----------
@@ -270,7 +258,7 @@ def install_candle(say):
               'command -v cargo >/dev/null || { curl -sSf https://sh.rustup.rs | sh -s -- -y; export PATH="$HOME/.cargo/bin:$PATH"; }; '
               'mkdir -p "$HOME/hub_engines/candle"; cd "$CANDLE_SRC" && cargo build --release --example quantized-qwen2-instruct')
     env = dict(os.environ, CANDLE_SRC="/mnt/" + root[0].lower() + root[2:].replace("\\", "/"), WSLENV="CANDLE_SRC")
-    if _run([*plat.wsl_prefix("Ubuntu", "soroosh82", "--exec"), "/bin/bash", "-c", script], say, env=env) != 0:
+    if _run([*plat.wsl_prefix("Ubuntu", None, "--exec"), "/bin/bash", "-c", script], say, env=env) != 0:
         return False
     return install_pip("candle", say)
 
@@ -338,19 +326,26 @@ def install_exllamav3(say):
 
 
 # build recipes: id -> function(say) -> bool
-EXTRA = {eid: (lambda say, _e=eid: install_gh_release(_e, say)) for eid in GH_RELEASES}
-EXTRA.update({"ik_llama_cpp": install_ik_llama, "bitnet_cpp": install_bitnet, "llama2_c": install_llama2_c, "candle": install_candle,
+EXTRA = {"ik_llama_cpp": install_ik_llama, "bitnet_cpp": install_bitnet, "llama2_c": install_llama2_c, "candle": install_candle,
               "mistral_rs": install_mistral_rs, "transformers_js": install_transformers_js, "tgi": install_tgi,
-              "exllamav3": install_exllamav3, "tabbyapi": install_exllamav3, "exllamav2": install_exllamav3})
+              "exllamav3": install_exllamav3, "tabbyapi": install_exllamav3, "exllamav2": install_exllamav3}
 
 
 for _eid in new_model_engines.BY_ID:
     EXTRA[_eid] = (lambda say, _e=_eid: new_model_engines.install(_e, say))
 
 
+for _eid in list(ready_engines.FILES) + ["strata"]:
+    EXTRA[_eid] = (lambda say, _e=_eid: ready_engines.install(_e, say))
+
+
 def can_install(eid):
     if eid in new_model_engines.BY_ID:
         return True      # ready-made for Windows, Linux and macOS
+    if ready_engines.can_install(eid):
+        return True
+    if plat.IS_MAC and eid in WSL_RECIPES:
+        return False      # these need Linux and an NVIDIA card
     if not plat.IS_WIN:
         # Windows-only recipes (Visual Studio builds, Windows release zips, winget) are not offered on Linux and macOS yet.
         # The Linux recipes (WSL_RECIPES) run natively in bash there; plain pip recipes run as they are.

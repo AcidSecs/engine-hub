@@ -1,10 +1,10 @@
 """Built-in chat page for engines that have no web page of their own. Reusable module (no Qt).
 A tiny local web server (127.0.0.1 only, runs in a background thread, no window) serves one chat page and passes the
 questions to the running engine named in running_engine.json (see publish.py). Open it with open_chat()."""
-import json, threading, urllib.request, urllib.error, webbrowser, socket
+import json, secrets, threading, urllib.request, urllib.error, webbrowser, socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import publish
+import local_door, publish
 
 OWN_PAGE = {"llama_cpp": "/", "koboldcpp": "/", "llamafile": "/", "ik_llama_cpp": "/"}   # engines that serve their own chat page
 _SRV = {"srv": None, "port": 0}
@@ -21,7 +21,7 @@ button:disabled{opacity:.4}small{opacity:.7}</style></head><body>
 <button id="s" title="Send your question to the model.">Send</button>
 <button type="button" id="ra" title="Read the last answer out loud. Click again to stop." disabled>Read aloud</button>
 <button type="button" id="cl" title="Start a new conversation.">New chat</button></form>
-<script>
+<script nonce="__NONCE__">
 var hist=[],last='';
 function add(c,t){var d=document.createElement('div');d.className='m '+c;d.textContent=t;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
 async function info(){try{var r=await (await fetch('/info')).json();hd.textContent=(r.state=='running'?'Talking to ':'Not running: ')+(r.model_name||'?')+'  via '+(r.engine_name||r.engine||'?')+'  ('+(r.base_url||'')+')'}catch(e){hd.textContent='Engine Hub chat'}}
@@ -61,17 +61,29 @@ class _H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, code, ctype, data):
+    def _send(self, code, ctype, data, rules=""):
         b = data if isinstance(data, bytes) else data.encode("utf-8")
-        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b))); self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if rules:
+            self.send_header("Content-Security-Policy", rules)
+        self.end_headers(); self.wfile.write(b)
 
     def do_GET(self):
-        if self.path == "/info":
-            self._send(200, "application/json", json.dumps(publish.read()))
+        why = local_door.refused(self)
+        if why:
+            return self._send(403, "text/plain; charset=utf-8", why)
+        if self.path == "/info":      # only what the page shows; the engine's key stays inside the Hub
+            d = publish.read()
+            self._send(200, "application/json", json.dumps({k: d.get(k) for k in ("state", "model_name", "engine_name", "engine", "base_url")}))
         else:
-            self._send(200, "text/html; charset=utf-8", PAGE)
+            n = secrets.token_urlsafe(16)
+            self._send(200, "text/html; charset=utf-8", PAGE.replace("__NONCE__", n), local_door.page_rules(n))
 
     def do_POST(self):
+        why = local_door.refused(self)
+        if why:
+            return self._send(403, "application/json", json.dumps({"error": why}))
         try:
             n = int(self.headers.get("Content-Length") or 0)
             msgs = json.loads(self.rfile.read(n).decode("utf-8") or "{}").get("messages") or []

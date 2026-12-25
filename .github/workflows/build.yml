@@ -28,8 +28,8 @@ jobs:
             label: Windows-x64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: Install
@@ -49,14 +49,36 @@ jobs:
         run: python ci/test_shield_more.py
       - name: Test the engines for new models
         run: python ci/test_new_engines.py
+      - name: The official llama.cpp that ships with the Hub
+        run: python ci/get_bundled_engines.py
+      - name: Start a real model, stop it, and knock on the Hub's doors
+        env:
+          HUB_TEST_MODEL: ${{ runner.temp }}/small.gguf
+        run: python ci/test_start_and_doors.py
       - name: Package
         shell: bash
         run: |
           SEP=":"; if [ "$RUNNER_OS" = "Windows" ]; then SEP=";"; fi
           pyinstaller --noconfirm --windowed --name EngineHub --paths engine_hub \
             --add-data "engine_hub/assets${SEP}assets" --add-data "engine_hub/servers${SEP}servers" --add-data "engine_hub/web${SEP}web" \
-            --add-data "engine_hub/injection_rules.json${SEP}." \
+            --add-data "engine_hub/injection_rules.json${SEP}." --add-data "CREDITS.md${SEP}." --add-data "licenses${SEP}licenses" \
             engine_hub/app.py
+          # the engine goes in afterwards and untouched, next to the program; on a Mac the app is sealed again
+          case "$RUNNER_OS" in
+            macOS) mkdir -p dist/EngineHub.app/Contents/Resources; cp -R engines dist/EngineHub.app/Contents/Resources/; codesign --force --sign - dist/EngineHub.app; codesign --verify dist/EngineHub.app;;
+            *) cp -R engines dist/EngineHub/;;
+          esac
+      - name: The packaged program finds everything and starts its engine
+        shell: bash
+        env:
+          HUB_TEST_MODEL: ${{ runner.temp }}/small.gguf
+        run: |
+          case "$RUNNER_OS" in
+            Windows) P=dist/EngineHub/EngineHub.exe;; macOS) P=dist/EngineHub.app/Contents/MacOS/EngineHub;; *) P=dist/EngineHub/EngineHub;;
+          esac
+          QT_QPA_PLATFORM=offscreen "$P" --self-test "$RUNNER_TEMP/self_test.txt" || true
+          cat "$RUNNER_TEMP/self_test.txt"
+          grep -q "SELF TEST PASSED" "$RUNNER_TEMP/self_test.txt"
       - name: Make the download file
         shell: bash
         run: |
@@ -76,7 +98,7 @@ jobs:
               ;;
           esac
           ls -l release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: EngineHub-${{ matrix.label }}
           path: release/*
@@ -88,12 +110,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write         # for the signed proof of where the files were made
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: release
           merge-multiple: true
+      - name: Signed proof that these files were made here, from this code
+        uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-path: release/*
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

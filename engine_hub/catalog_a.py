@@ -1,5 +1,5 @@
 """Engine catalog, part A: llama.cpp family, Strata family and the new Rust engines.
-Each entry: id, name, runs ("native" runs on this Windows PC, "info" read-only entry),
+Each entry: id, name, runs ("native" runs directly on the computer, "info" read-only entry),
 get (how the downloader fetches it), link, short, how, why, best, when.
 Facts about Strata, PolyStrata, Speedy, Kinetic, Reflex and RAI come from their own project pages.
 """
@@ -69,10 +69,10 @@ ENGINES_A = [
         "when": "Use it only with models that were trained for it. An ordinary model converted to low bits afterwards will not work well. The set of available BitNet models is small.",
     },
     {
-        "id": "strata", "name": "Strata", "runs": "native", "get": "installed",
+        "id": "strata", "name": "Strata", "runs": "native", "get": "hub:strata",
         "link": "https://github.com/Niko1221/Strata",
-        "short": "Runs very large mixture of experts models on a gaming PC by splitting them over graphics card, memory and disk. Already installed here.",
-        "how": "Strata is an open source engine (MIT licence) by Niko1221 built to run large mixture of experts models on ordinary hardware. It keeps the most used experts in video memory and works out the less used ones on the processor at the same time, with the rest paged from system memory and the solid state drive, so a model far larger than the card can still run. Since version 0.2.16 it uses its own engine code instead of the ggml kernels from llama.cpp. It serves a local chat page and a local API in both OpenAI and Anthropic styles. On this PC it is running now with the DeepSeek V4.1 Flash pack.",
+        "short": "Runs very large mixture of experts models on a gaming PC by splitting them over graphics card, memory and disk.",
+        "how": "Strata is an open source engine (MIT licence) by Niko1221 built to run large mixture of experts models on ordinary hardware. It keeps the most used experts in video memory and works out the less used ones on the processor at the same time, with the rest paged from system memory and the solid state drive, so a model far larger than the card can still run. Since version 0.2.16 it uses its own engine code instead of the ggml kernels from llama.cpp. It serves a local chat page and a local API in both OpenAI and Anthropic styles.",
         "why": "Big mixture of experts models normally need a server. Strata makes them usable at home, and its settings adapt to free video memory.",
         "best": "Huge mixture of experts models, long coding sessions with agents, and PCs with 32 GB or more of memory and one or more NVIDIA cards.",
         "when": "Use it for the models it supports (its model packs). It supports a limited list of models, so for any other model choose llama.cpp. Memory use is high while it loads, so the PC can feel slow for a few minutes at start.",
@@ -130,7 +130,7 @@ ENGINES_A.append({
     "link": "https://github.com/jesdga95/basalt",
     "short": "Fast engine for NVIDIA Blackwell cards only. Runs the newest big mixture of experts models.",
     "how": "Basalt (MIT licence, by jesdga95) is a local inference engine written in C++ and CUDA for NVIDIA Blackwell graphics cards. It needs compute capability 12.0 (the RTX 50 series and the RTX PRO Blackwell cards) or 12.1 (DGX Spark and RTX Spark, with CUDA 13). Older cards such as Ada Lovelace (RTX 40 series) and Ampere are not supported. It keeps what fits in video memory on the card and the experts of a mixture of experts model in system memory, and can use more cards. It reads its own .basalt model files, serves the OpenAI and Anthropic web formats, and has a web console. Models: Qwen3.8-Flash-Next, DeepSeek-V4.1-Flash, Qwen3.8-27B, Qwen4-35B-A3B, Qwen3.6-35B-A3B, Hy4-flash, Inkling 2 Mini, ERNIE-5.5-Flash, Gemma 4 and GLM-5.3-Flash.",
-    "why": "It is built for the one kind of card you have that is new enough (the RTX PRO 4000 Blackwell) and uses its FP4 tensor cores, so supported models run much faster than through a general engine.",
+    "why": "It is built for one kind of card, NVIDIA Blackwell, and uses its FP4 tensor cores, so supported models run much faster than through a general engine.",
     "best": "Qwen4-35B-A3B, Gemma 4, Inkling 2 Mini, Hy4-flash, ERNIE-5.5-Flash and DeepSeek V4.1 Flash on a Blackwell card with lots of system memory.",
-    "when": "Use it only for a model that has a .basalt pack and only on the RTX PRO 4000 Blackwell (card 2). The RTX 4060 and RTX 3050 cannot run it. For GGUF files use llama.cpp. Installed here in the Engine Hub engines folder with its own Python environment.",
+    "when": "Use it only for a model that has a .basalt pack and only on an NVIDIA Blackwell card (RTX 50 series, RTX PRO Blackwell). Older cards cannot run it. For GGUF files use llama.cpp.",
 })

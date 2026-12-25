@@ -257,7 +257,7 @@ async function runChat(userContent){
     if(err&&!text){body.parentElement.remove();addMsg("error",err);history.pop();break;}
     renderBody(body,text,true);history.push({role:"assistant",content:text});lastReply=text;if(err)addMsg("error",err);
     const m=$("#autoread").checked&&text.match(/\[\[(read|list):\s*([^\]]+?)\s*\]\]/i);if(!m||round===3)break;
-    let res;const r=await jget((m[1].toLowerCase()==="read"?"/api/fs/read?path=":"/api/fs/list?path=")+encodeURIComponent(m[2]));
+    let res;const r=await jget((m[1].toLowerCase()==="read"?"/api/fs/read?for=model&path=":"/api/fs/list?path=")+encodeURIComponent(m[2]));
     if(r.error)res="Studio could not do that: "+r.error;else if(r.entries)res="Folder "+r.path+":\n"+r.entries.map(e=>(e.dir?"[dir] ":"")+e.name).join("\n");else res="File "+m[2]+":\n"+(r.text||r.note||"(not readable)");
     note("The model asked for "+m[2]);history.push({role:"user",content:res});addMsg("user","(Studio sent: "+m[1]+" "+m[2]+")");
   }

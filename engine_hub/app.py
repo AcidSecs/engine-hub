@@ -11,5 +11,9 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 if __name__ == "__main__":
+    if "--self-test" in sys.argv:
+        import self_test
+        code = self_test.run(sys.argv[sys.argv.index("--self-test") + 1])
+        os._exit(code)
     import hubwin
     hubwin.main()

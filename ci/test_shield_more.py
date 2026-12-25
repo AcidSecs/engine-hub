@@ -137,6 +137,13 @@ check("a web address in a template is told", MF.check(path("c.gguf", gguf(GOOD +
 check("a table that points outside is stopped", MF.check(path("d.gguf", gguf(GOOD, 1 << 40)))["verdict"] == "stop")
 check("a GGUF that is cut off is stopped", MF.check(path("e.gguf", gguf(GOOD)[:60]))["verdict"] == "stop")
 check("an evil pickle is stopped and never runs", MF.check(path("f.bin", pickle.dumps(Evil())))["verdict"] == "stop")
+def loads(*names):      # a pickle that only names program parts, written by hand
+    return b"\x80\x02" + b"".join(b"c" + m.encode() + b"\n" + n.encode() + b"\n0" for m, n in names) + b"N."
+
+
+check("a saved YOLO model gets a warning, no stop", MF.check(path("l.pt", loads(("__builtin__", "getattr"), ("torch.nn.modules.activation", "SiLU"), ("models.yolo", "Model"))))["verdict"] == "careful", MF.check(os.path.join(d, "l.pt")))
+for m, n in (("os", "system"), ("nt", "system"), ("subprocess", "Popen"), ("builtins", "eval"), ("__builtin__", "exec"), ("runpy", "_run_code"), ("timeit", "timeit"), ("torch.hub", "load"), ("numpy.testing._private.utils", "runstring"), ("functools", "reduce"), ("operator", "attrgetter"), ("webbrowser", "open")):
+    check("a pickle that names %s.%s is stopped" % (m, n), MF.check(path("m.pt", loads(("torch.nn.modules.activation", "SiLU"), (m, n))))["verdict"] == "stop")
 check("a harmless pickle gets a warning", MF.check(path("g.pt", pickle.dumps({"a": [1, 2]})))["verdict"] == "careful")
 with zipfile.ZipFile(os.path.join(d, "h.pt"), "w") as z:
     z.writestr("archive/data.pkl", pickle.dumps(Evil()))

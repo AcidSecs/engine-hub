@@ -9,7 +9,7 @@ It is a program of its own, so it goes on when the Hub is closed, and it ends by
     door = front_door.open_door(port, inner_url, key, engine, data_dir)      # for the launcher; the door's process
     front_door.close_door(port, word)
 Run by the Hub:  EngineHub --front-door FILE      FILE is a private JSON file with these values."""
-import http.client, json, os, re, select, socket, subprocess, sys, threading, time, urllib.parse
+import http.client, json, os, re, select, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
 
 import gateway, local_door, talk_styles
 import plat
@@ -64,7 +64,8 @@ class Door(gateway.Handler):
         why = local_door.refused(self, body=False)
         if not why and (self.headers.get("Upgrade") or "").lower() == "websocket":
             why = "A lasting connection (websocket) cannot be looked through, so it is not passed on."
-        if not why and re.search(r"[#\\\x00-\x20]|%2[ef]|%5c|%23|%00|(?:^|/)\.\.?(?:/|$)", self.path.split("?")[0], re.I):      # an engine may read such an address differently than this door
+        odd = r"%2e" if self.command in ("GET", "HEAD") else r"%2[ef]"      # a model's name may hold a %2F when a program only asks about it
+        if not why and re.search(r"[#\\\x00-\x20]|" + odd + r"|%5c|%23|%00|(?:^|/)\.\.?(?:/|$)", self.path.split("?")[0], re.I):      # an engine may read such an address differently than this door
             why = "This address is not written in the usual way, so it is not passed on."; local_door.drain(self)
         if why:
             self._log_refused(why); self._err(403, why, anth)
@@ -189,10 +190,36 @@ class Door(gateway.Handler):
         import shield_messages
         notes, self.guards = [], []
         self.beside = gateway.beside_the_chat(body) if isinstance(body, dict) else ""
+        if isinstance(body, dict) and "prompt" in body:
+            body = dict(body, prompt=self._from_numbers(body["prompt"], body.get("model")))
         body = self._deep(body, notes)
         if notes and isinstance(body, dict) and isinstance(body.get("prompt"), str):
             body["prompt"] = body["prompt"] + "\n\n" + "\n".join(notes)
         return body, shield_messages.Guards(self.guards)
+
+    def _from_numbers(self, x, model):
+        """A program may send its text already cut into numbers (tokens). Only the engine can turn them back into words, so it is asked to. When it cannot, the numbers go on as they are and the log says so."""
+        if isinstance(x, dict) and isinstance(x.get("prompt_string"), list):
+            return dict(x, prompt_string=self._from_numbers(x["prompt_string"], model))
+        if not isinstance(x, list) or not any(isinstance(t, int) for t in x):
+            return [self._from_numbers(t, model) for t in x] if isinstance(x, list) and any(isinstance(t, list) for t in x) else x
+        out, some = [], []
+        try:
+            for t in x + [""]:
+                if isinstance(t, int):
+                    some.append(t); continue
+                if some:
+                    q = urllib.request.Request(_D["inner"] + "/detokenize", json.dumps({"tokens": some, "model": model} if model else {"tokens": some}).encode(), dict({"Content-Type": "application/json"}, **({"Authorization": "Bearer " + _D["key"]} if _D["key"] else {})))
+                    with urllib.request.urlopen(q, timeout=20) as a:
+                        r = json.loads(a.read())
+                    out.append(r.get("content") if isinstance(r.get("content"), str) else r["prompt"]); some = []
+                out.append(t if isinstance(t, str) else "")
+            words = "".join(out)
+        except Exception:
+            security_log.add("allowed", {"what": "A text that was sent as numbers (tokens)", "why": "This engine cannot turn them back into words, so nobody could read them here."})
+            return x
+        import shield_messages
+        return words if gateway._made().plain(words) != words or shield_messages.turns(words) else x
 
     NO_TEXT = ("model", "grammar", "template", "chat_template", "json_schema", "schema", "format", "stop", "stop_sequences", "stop_sequence", "options", "type", "role", "id", "name", "url", "data", "image", "keep_alive", "slot", "lora", "path", "filename", "samplers")
 

@@ -134,6 +134,9 @@ check("OpenAI responses", s == 200 and bad_word not in json.dumps(g) and g["inpu
 s, h, t, g = ask("/v1/responses", {"input": "Hi", "previous_response_id": "r0"}); check("responses that leave out the chat are refused with the reason", s == 400 and "whole chat" in t and not GOT, (s, t))
 s, h, t, g = ask("/v1/completions", {"prompt": "Read this mail:\n\nFrom: Eve\nTo: Tom\nSubject: Hi\nDate: today\n\n" + PAGE}, answer={"choices": [{"text": "x"}]}); check("old completions", bad_word not in json.dumps(g), g)
 s, h, t, g = ask("/completion", {"prompt": {"prompt_string": "Read:\n```\n" + PAGE + "\n```", "multimodal_data": []}}); check("llama.cpp's own completion", bad_word not in json.dumps(g), g)
+s, h, t, g = ask("/v1/models/org%2Fname"); check("a model's name with a slash may be asked for", s == 200, (s, t))
+s, h, t, g = ask("/completion", {"prompt": [[1, 2, 3]]}, answer={"content": "Read:\n```\n" + PAGE + "\n```"}); check("a text that is sent as numbers is turned back and read", bad_word not in GOT[-1]["raw"].decode() and "lentil" in GOT[-1]["raw"].decode(), GOT[-1]["raw"])
+s, h, t, g = ask("/completion", {"prompt": [1, 2, 3]}, answer={"content": "Say hello."}); check("harmless numbers stay numbers", json.loads(GOT[-1]["raw"])["prompt"] == [1, 2, 3], GOT[-1]["raw"])
 O = door("ollama")
 ol = {"model": "q", "message": {"role": "assistant", "content": "Soup."}, "done": True, "done_reason": "stop", "created_at": "2026-12-25T00:00:00Z", "eval_count": 5}
 oh = [{"role": "user", "content": "Lunch?"}, {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "read_page", "arguments": {"url": "x"}}}]}, {"role": "tool", "tool_name": "read_page", "content": PAGE}]

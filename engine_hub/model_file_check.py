@@ -9,16 +9,23 @@ What it finds
   * GGUF and safetensors files whose tables point outside the file, or with a program or a lot of unknown data after the end
   * model folders that want to run their own Python files (auto_map, trust_remote_code)
 It reads only the header and the ends of a file, so a file of 100 GB takes a moment. "ok" means that none of these tricks was found, not that the model behaves well."""
-import json, os, pickletools, re, struct, zipfile
+import json, os, pickletools, re, struct, sys, zipfile
 
 PICKLE = (".bin", ".pt", ".pth", ".ckpt", ".pkl", ".pickle")
 SAFE_IMPORT = re.compile(r"^(?:torch(?:\.\w+)* (?:_rebuild\w*|\w+Storage|Size|device|dtype|float\d*|bfloat16|half|int\d+|uint8|bool|Tensor|Parameter)|collections OrderedDict|numpy(?:\.\w+)* (?:_reconstruct|ndarray|dtype|scalar)|_codecs encode)$")
+# Parts that whole saved models (YOLO and the like) really use. They do nothing by themselves, but such a file is more program than numbers.
+USUAL_IMPORT = re.compile(r"^(?:torch\.nn\.(?:modules|parameter|parallel|init)(?:\.\w+)* \w+|torch\.(?:optim|ao\.nn|quantization|fx)(?:\.\w+)* \w+|torch(?:\._utils|\._tensor|\.storage|\.serialization)? _\w+|numpy(?:\.\w+)* \w*(?:dtype|DType|_frombuffer|_pickle_ctor|RandomState|Generator)\w*"
+                          r"|(?:__builtin__|builtins) (?:getattr|set|frozenset|dict|list|tuple|int|float|bool|str|bytes|bytearray|complex|slice|range|object|type)|copyreg? (?:_reconstructor|__newobj__)|copy_reg (?:_reconstructor|__newobj__)|functools partial"
+                          r"|(?:collections|datetime|decimal|fractions|uuid|enum|argparse|pathlib|pathlib\._local|types|typing|threading|math) (?:defaultdict|Counter|deque|datetime|date|timedelta|timezone|Decimal|Fraction|UUID|Namespace|\w*Path|SimpleNamespace|Any|Union|Optional|sqrt|floor|ceil))$")
 CODE = re.compile(r"__(?:class|globals|builtins|subclasses|mro|base|bases|init|import|getattribute|dict|code)__|\b(?:os|subprocess|sys|socket|shutil)\s*\.\s*\w+|\bpopen\b|\beval\s*\(|\bexec\s*\(|\|\s*attr\s*\(|\blipsum\b|\bcycler\b\s*\.|\bjoiner\b\s*\.|\bimport_module\b")
 LINK = re.compile(r"(?i)https?://([a-z0-9.-]+)")
 KNOWN_LINKS = ("huggingface.co", "json-schema.org", "example.com", "example.org", "w3.org", "github.com")
 MAGIC = ((b"MZ", "a Windows program"), (b"\x7fELF", "a Linux program"), (b"PK\x03\x04", "a ZIP file"), (b"\xcf\xfa\xed\xfe", "a Mac program"), (b"\xca\xfe\xba\xbe", "a Mac program"), (b"#!", "a script"))
 SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 KINDS = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
+
+
+STANDARD = set(getattr(sys, "stdlib_module_names", ())) | {"os", "nt", "posix", "sys", "subprocess", "socket", "shutil", "builtins", "importlib", "runpy", "ctypes", "pty", "code"} | {"__builtin__", "copy_reg", "commands", "torch", "numpy", "pip", "setuptools", "pkg_resources", "requests", "urllib3", "IPython"}
 
 
 class Broken(Exception):
@@ -174,9 +181,13 @@ def pickle_imports(data):
 def pickle(path):
     def judge(data):
         try:
-            bad = sorted(x for x in pickle_imports(data) if not SAFE_IMPORT.match(x))
+            odd = sorted(x for x in pickle_imports(data) if not SAFE_IMPORT.match(x))
         except Exception as e:
             return ["It holds a pickle that cannot be read to the end (%s)." % str(e)[:80]], []
+        bad = [x for x in odd if not USUAL_IMPORT.match(x) and (x.split(" ")[0].split(".")[0] in STANDARD or x == "unknown")]
+        if odd and not bad:
+            own = sorted({x.split(" ")[0].split(".")[0] for x in odd if not USUAL_IMPORT.match(x)})
+            return [], ["This model file runs parts of programs while it is being opened%s. Nothing known to be dangerous is among them, but only open it if you know who made it." % (" (from: %s)" % ", ".join(own[:4]) if own else "")]
         if bad:
             return ["It would load %s while it is being opened. A model does not need that." % ", ".join(b.replace(" ", ".") for b in bad[:4])], []
         return [], ["This is an old kind of model file (pickle) that can run programs when it is opened. Nothing dangerous was found in it. A .safetensors or .gguf version of the model is safer."]

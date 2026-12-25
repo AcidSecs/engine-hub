@@ -29,7 +29,7 @@ def ready():
                 import numpy, PIL.Image      # noqa: F401  (looked for here, so that a missing part shows at once)
                 getattr(ort, "disable_telemetry_events", lambda: None)()      # the Windows build would tell Windows about its use
                 o = ort.SessionOptions()
-                o.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 2) // 2)); o.log_severity_level = 3
+                o.intra_op_num_threads = max(1, min(8, (os.cpu_count() or 2) * 2 // 3)); o.log_severity_level = 3
                 _S["read"] = ort.InferenceSession(os.path.join(HERE, "read_text.onnx"), o, providers=["CPUExecutionProvider"])
                 _S["letters"] = [""] + _S["read"].get_modelmeta().custom_metadata_map["character"].splitlines() + [" "]
                 _S["find"] = ort.InferenceSession(os.path.join(HERE, "find_text.onnx"), o, providers=["CPUExecutionProvider"])
@@ -172,7 +172,7 @@ def _words(cuts):
 
 
 def _strong(img):
-    """The same picture with faint writing made strong: each spot is compared with its surroundings."""
+    """(the same picture with faint writing made strong, how strong each spot differs from its surroundings)"""
     import numpy as np
     from PIL import Image, ImageFilter
     out = []
@@ -184,7 +184,18 @@ def _strong(img):
     near = np.asarray(Image.fromarray(np.clip(s * 4, 0, 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.BoxBlur(12)), np.float32) / 4
     d = d.mean(2) if d.shape[2] else d
     f = np.where(near > 0.9, 90 / np.maximum(near, 1.2), 0)
-    return np.repeat(np.clip(128 + d * f, 0, 255).astype(np.uint8)[:, :, None], 3, 2)
+    return np.repeat(np.clip(128 + d * f, 0, 255).astype(np.uint8)[:, :, None], 3, 2), s
+
+
+def _something_faint(s, boxes):
+    """Is there anything weak outside the lines that were found? On a plain page there is not, and the second look can be left out."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    m = Image.new("1", (s.shape[1], s.shape[0])); d = ImageDraw.Draw(m)
+    for c in boxes:
+        g = c + (c - c.mean(0)) * 0.1
+        d.polygon([(float(x), float(y)) for x, y in g], fill=1, outline=1)
+    return int(((s > 0.45) & ~np.asarray(m)).sum()) > 60
 
 
 def read_lines(pic):
@@ -197,9 +208,14 @@ def read_lines(pic):
     pic = pic.convert("RGB"); img = np.asarray(pic)
     found = []
     with _WORK:
-        for view in (img, _strong(img)):
+        strong, s0 = _strong(img)
+        for view in (img, strong):
             v = pic if view is img else Image.fromarray(view)
+            if view is not img and not _something_faint(s0, [l.box for l in found if l.sure > 0.9]):
+                break
             box = _boxes(view)
+            if view is not img:      # what was read well does not have to be read again
+                box = [c for c in box if not any(l.sure > 0.93 and _same_place(l.box, c) and _same_place(c, l.box) for l in found)]
             got = _words([_cut(v, c) for c in box])
             again = [i for i, (t, s) in enumerate(got) if s < 0.9]      # maybe it stands on its head
             for i, (t, s) in zip(again, _words([_cut(v, box[i]).transpose(Image.ROTATE_180) for i in again])):

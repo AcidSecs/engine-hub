@@ -360,9 +360,11 @@ class _H(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
         if not self._host_ok() or not self._authed(q):
+            local_door.drain(self)
             return self._json(403, {"error": "Not allowed."})
         org = self.headers.get("Origin")
         if org and org not in ("http://127.0.0.1:%d" % _STATE["port"], "http://localhost:%d" % _STATE["port"]):
+            local_door.drain(self)
             return self._json(403, {"error": "Not allowed."})
         try:
             n = int(self.headers.get("Content-Length") or 0)

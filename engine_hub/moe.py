@@ -5,7 +5,7 @@ import os, re, json, struct
 _SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 _FMT = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
 WANT = ("expert_count", "expert_used_count", "expert_shared_count", "block_count", "embedding_length",
-        "expert_feed_forward_length", "leading_dense_block_count", "feed_forward_length", "vocab_size")
+        "expert_feed_forward_length", "leading_dense_block_count", "feed_forward_length", "vocab_size", "context_length")
 
 
 def _str(f):
@@ -51,6 +51,30 @@ def _gguf_meta(path):
             if arch and key.startswith("tokenizer."):
                 break
     return arch, meta
+
+
+_CTX = {}      # file, size and time -> tokens; the header is read once
+
+
+def context_limit(path):
+    """How many tokens the model was trained for, from the file header or config.json. 0 = not known."""
+    try:
+        path = (path or "").strip()
+        f = os.path.join(path, "config.json") if os.path.isdir(path) else path
+        st = os.stat(f); key = (f, st.st_size, st.st_mtime)
+        if key not in _CTX:
+            n = 0
+            if f.lower().endswith(".gguf"):
+                got = _gguf_meta(f)
+                n = got[1].get(got[0] + ".context_length", 0) if got else 0
+            elif f.endswith("config.json"):
+                with open(f, "r", encoding="utf-8") as fh:
+                    c = json.load(fh)
+                n = c.get("text_config", c).get("max_position_embeddings") or 0
+            _CTX[key] = int(n) if isinstance(n, (int, float)) and 0 < n < 1 << 31 else 0
+        return _CTX[key]
+    except Exception:
+        return 0
 
 
 def _from_gguf(path):

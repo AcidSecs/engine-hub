@@ -2,7 +2,7 @@
 Input: answers to the four questions, the model profile (profiler.py) and the hardware (sysinfo.py).
 Output: a ranked engine list, resolved settings and a plain-English reason for the choice.
 Reusable: call init(list_of_engine_dicts) once, then choose_engine(), resolve(), explain()."""
-import sysinfo
+import moe, sysinfo
 
 BY_ID = {}
 
@@ -113,7 +113,11 @@ def auto_values(prof, hw):
         layers = "part"
     else:
         layers = "all"
-    return {"ctx": sysinfo.auto_context_k(hw, gb), "batch": sysinfo.auto_batch(hw),
+    ctx = sysinfo.auto_context_k(hw, gb)
+    limit = moe.context_limit(prof.get("path"))
+    if limit >= 1024:      # more than the model was trained for only costs memory
+        ctx = min(ctx, limit // 1024)
+    return {"ctx": ctx, "batch": sysinfo.auto_batch(hw),
             "threads": sysinfo.auto_threads(hw), "quant": prof.get("quant", ""),
             "mtp": bool(prof.get("mtp_hint")), "layers": layers, "model_gb": gb}
 

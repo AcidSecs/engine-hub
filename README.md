@@ -1,5 +1,9 @@
 
 
+## New in 1.4.2
+
+- Two more in the list, 109 in total: LocalMaxxer (Qwen 4 on an 8 GB card) and NeuralSplice (a layer in front of your engine that tries to make it faster). Both are for reading only: the Hub does not install or start them, and neither has been tested here yet.
+
 ## New in 1.3
 
 - Fermion (Neutrino-2) can be installed and started from the Hub on Windows, Linux and macOS. Fermion is downloaded from the official Python package index; it is not shipped inside Engine Hub. Powered by Neutrino, Fermion Research. Commercial use by larger organisations needs a Fermion licence.

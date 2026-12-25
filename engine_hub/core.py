@@ -42,7 +42,7 @@ os.makedirs(LOGS, exist_ok=True)
 executor.init(DATA)
 
 import skins
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 REPO_URL = "https://github.com/AcidSecs/engine-hub"
 DEVELOPER = "Soroosh Hedayat"
 COMPANIES = "Acid Secs Productions Inc. & VectorNine Systems Inc."

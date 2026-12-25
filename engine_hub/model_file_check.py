@@ -28,7 +28,17 @@ class Broken(Exception):
 def template(text, name="the chat template"):
     """(stop sentences, careful sentences) for a chat template. An engine runs a template like a small program."""
     stop, careful = [], []
-    code = " ".join(re.findall(r"(?s)\{\{.*?\}\}|\{%.*?%\}", text))
+    parts, pos = [], 0
+    while True:
+        m = re.compile(r"\{\{|\{%").search(text, pos)
+        end = text.find("}}" if m and m.group(0) == "{{" else "%}", m.end()) if m else -1
+        if not m:
+            break
+        parts.append(text[m.start():end if end >= 0 else len(text)])
+        if end < 0:
+            break
+        pos = end + 2
+    code = " ".join(parts)
     bare = re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", "''", code)      # words inside quotes are only text for the model
     m = CODE.search(bare) or re.search(r"__(?:class|globals|builtins|subclasses|mro|import)__", code)
     if m:
